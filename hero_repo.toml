@@ -23,7 +23,7 @@ implementation = "other"
 # `rpc` as another service. Without one it takes the name of the repo.
 sockets = []
 dioxuswidgets = []
-dependencies = ["hero_router"]
+dependencies = []
 
 [[services.binaries]]
 name = "blood_publisher"
