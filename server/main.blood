@@ -23,7 +23,7 @@ priv const OWN: str = "
 "
 
 /// `COMMIT` is in `stamp.blood`, which `make` writes.
-priv fn about() -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN } }
+priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() } }
 
 /// How many methods are ours; those of the library come after them.
 priv const OURS: u64 = 30
@@ -62,9 +62,6 @@ pub fn all_methods(service: str) -> Vec<rpcbin.Method> {
     for m in webrpc.rpc_methods(service) { all.push(m.clone()) }
     all
 }
-
-/// What hero_router asks before it can call us. `API` is made by scripts/assets.sh.
-priv fn own_api() -> str { std.text.from_utf8(std.enc.base64_decode_vec(std.bytes.of_str(API), .Standard) ?? []) ?? "" }
 
 /// Kept by hero_router; `lab` reads it. None, or no lab: nobody comes in through a door.
 priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
@@ -113,12 +110,12 @@ priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Re
 }
 
 /// `--server`: opens the rows and serves until it is told to stop.
-priv fn serve() -> u8
+priv fn serve(about: command_line.About) -> u8
     needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
 {
     let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
     let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME" }
-    let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about().commit_bytes(), methods: all_methods(NAME), api: own_api() }
+    let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about.commit_bytes(), methods: all_methods(NAME), carried: about.carried.clone() }
     try {
         std.sys.Fs.make_dir_all(p.site())?
         let who_reads = readers(setting())
@@ -223,8 +220,10 @@ priv fn call(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Fs,
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
+        // All of services/blood_publisher is in this program: see gen/carried.blood.
+        let about = about(provide { Inside } { carried() })
         // First the standard commands: none of them makes a file.
-        if command_line.standard(about(), args) is .Some(code) { return code }
-        if args == ["--server"] { provide { std.sys.Signals.Live } { serve() } } else { call(args) }
+        if command_line.standard(about, args) is .Some(code) { return code }
+        if args == ["--server"] { provide { std.sys.Signals.Live } { serve(about) } } else { call(args) }
     }
 }

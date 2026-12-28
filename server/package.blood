@@ -2,6 +2,8 @@
 Package {
     name: "publisher"
     entry: "publisher.main"
+    // services/blood_publisher in the program, from `oschema meta`.
+    ffi: Ffi { symbols: ["hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
     deps: [
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },
