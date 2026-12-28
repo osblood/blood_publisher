@@ -102,7 +102,10 @@ printf '%%PDF-1.7\n' > "$book/ready.pdf"
 "$bin" publish "$book" >/dev/null || fail "a finished book is refused"
 for _ in $(seq 50); do [ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] && break; sleep 0.1; done
 [ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] || fail "a finished book is not shown as it is"
+packed=${PATH_VAR:-$HOME/hero/var}/$name/books/$id.html.gz
+[ "$(gzip -dc "$packed")" = "<p>as it came</p>" ] || fail "its compressed copy is not the same"
 "$bin" remove "$id" | grep -q removed || fail "it is not removed"
+[ ! -e "$packed" ] || fail "the compressed copy of a removed page is kept"
 [ "$(code fetch "/$id.html")" = 1 ] || fail "a removed page is still served"
 
 "$bin" --stop >/dev/null

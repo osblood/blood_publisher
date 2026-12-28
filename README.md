@@ -25,6 +25,9 @@ refuses keeps its last page, and `publication_get` says what is wrong with it.
 A folder with a `ready.html` (and `ready.pdf`, when a site shows one) is a finished book, of which the
 sources are elsewhere. It is shown as it is; `booklet.toml` then only has its `title` and `subtitle`.
 
+Each page is compressed once, when it is made (`<page>.html.gz` beside it). A browser gets that copy,
+so neither this service nor hero_proxy compresses for each reader.
+
 Publishing never changes a source: it runs `hdocs build --keep-source`, so it needs an `hdocs` that
 has that option. A build by hand without it repairs names, links and headings in the book's folder.
 
