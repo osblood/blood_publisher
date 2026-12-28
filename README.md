@@ -48,8 +48,7 @@ program (`services/blood_publisher/happs/publisher`; `blood_publisher --meta` sh
 
 1. On the Hero of the publisher, give the router key of the other one access to the service `blood_publisher`
    (`access_grant_set` of hero_router, or its Remote page).
-2. On your machine: open Publisher in the Navigator and choose that Hero. A Navigator from before
-   28 December 2026 does not find it by itself: `make happ-install` in this repo.
+2. On your machine: open Publisher in the Navigator and choose that Hero.
 
 A router with that access may do everything here: give it only to who manages the sites.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the screens against the methods of the service, and keeps a copy of those in views/contracts/.
 #   scripts/happ_check.sh            with the service that runs here (first: make run)
-#   scripts/happ_check.sh install    puts the app in the Navigator of this machine. The service may be elsewhere
+# Nothing is installed: the Navigator gets the app from the running service.
 # hero_app reads the older app.toml: it is made in target/, from happ.otoml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,5 +29,5 @@ for part in ("needs", "limits"):
     out += [f"{k} = {q(v)}" for k, v in d[part].items() if k in ("services", "rpc", "flows", "streams", "store_mb", "mutating", "books", "privileged", "memory_mb", "fuel_per_event")]
 open(sys.argv[1] + "/app.toml", "w").write("\n".join(out) + "\n")
 P
-    hero_app "${1:-check}" "$to"
+    hero_app check "$to"
 done
