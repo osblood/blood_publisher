@@ -1,0 +1,34 @@
+# blood_publisher.books — which books there are; read from disk at each call
+
+# A folder with a booklet.toml, inside a folder marked .collection_docs.
+Book = {
+  id:            str    # path under the code root: hero_proc/docs/hero_proc_manual
+  title:         str
+  subtitle?:     str
+  repo:          str
+  collection:    str    # id of its Collection
+  path:          str    # abs folder of the sources
+  changed_at:    otime  # newest source file
+  published_at?: otime  # ?=not published
+  url?:          str    # path on the http domain; ?=not published
+  stale:         bool   # published, and the sources are newer
+}
+
+Collection = {
+  id:    str  # path under the code root: hero_proc/docs
+  name:  str  # text of the marker, else the folder
+  repo:  str
+  path:  str
+  books: u32
+}
+
+BookFilter = {
+  text?:      str   # in id or title, any case
+  repo?:      str
+  published?: bool
+}
+
+# -32000
+BookNotFound = {
+  message: str
+}

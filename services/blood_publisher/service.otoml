@@ -1,0 +1,17 @@
+O:
+format      = "hero.service/1"
+name        = "blood_publisher"
+title       = "Publisher"
+line        = "Publishes your books as web pages"
+description = "Finds the books in your repositories and publishes them as web pages that update themselves. Any hero_proxy can put a name on it."
+status      = "construction"
+tags        = []
+
+[[programs]]
+name = "blood_publisher"
+kind = "daemon"
+dir  = "server"
+line = "The server (--server) and the command line."
+
+[run]
+args = ["--server"]

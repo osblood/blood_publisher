@@ -1,0 +1,218 @@
+/// `@derive(rpcbin.Api)` on a `service`: everything a domain needs on both sides of the socket.
+///
+/// | Made | Is |
+/// |---|---|
+/// | `T.Rpc.methods(service)` | the methods with their ids, under the name the service runs under |
+/// | `T.Rpc.dispatch(index, who, params)` | unpack, call the service, pack |
+/// | `T.Rpc.follow(index, who, query)` | for a live stream: the topic its caller follows |
+/// | `layer T.Remote(peer)` | the same service, answered by the socket of a peer |
+namespace rpcbin
+
+/// One method of a service. `full` is `service/domain/method`.
+pub struct Method {
+    pub full: str,
+    pub id: Vec<u8>,
+    /// `@auth(..)` of the schema: `public`, `trusted`, claims, or nothing.
+    pub auth: str = "",
+    pub stream: bool = false,
+    /// `@readonly`: it changes nothing. A server runs any other call as one transaction.
+    pub reads: bool = false,
+}
+
+/// What the schema says of one method besides its types: `@rpcbin.Op(auth: "trusted")`.
+pub struct Op.Attrs {
+    pub auth: str = "",
+    /// The text of its declared errors, as it is in the method id.
+    pub errors: str = "",
+    /// For a live stream that declares a result too: the text of that, as it is in the method id.
+    pub result: str = "",
+    pub reads: bool = false,
+}
+
+@deriver(derive_nothing, attrs: Op.Attrs)
+pub trait Op {}
+
+pub fn derive_nothing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    fail std.meta.Refused { field: "", reason: "rpcbin.Op is written on a method, not derived" }
+}
+
+/// Where a client calls, and in which session.
+pub struct Peer { pub service: str, pub path: str, pub session: Vec<u8> }
+
+pub struct Api.Attrs {
+    /// The folder of the domain in `oschemas/`.
+    pub domain: str,
+}
+
+@deriver(
+    derive_api,
+    attrs: Api.Attrs,
+    outputs: ["fn {T}.Rpc.methods", "fn {T}.Rpc.dispatch", "fn {T}.Rpc.follow", "layer {T}.Remote"],
+    uses: [Op, Follow, Query, narrow_param, no_params, no_stream, Method, Peer, SessionInfo, Fault, std.Vec, std.sys.Net, method0, method1, run0, run1, remote0, remote1, no_method, pack],
+)
+pub trait Api {}
+
+/// `way`: 1 is a live stream, 2 only reads, 0 is any other.
+pub fn method0<R: Wire>(service: str, domain: str, name: str, auth: str, errors: str, way: u64, result: str) -> Method {
+    let full = "$service/$domain/$name"
+    let id = method_id(full, "#0{}", if result.len() > 0 { result.clone() } else { shape_of<R>() }, errors)
+    Method { full, id, auth: auth.clone(), stream: way == 1, reads: way != 0 }
+}
+
+pub fn method1<P: Wire, R: Wire>(service: str, domain: str, name: str, param: str, auth: str, errors: str, way: u64, result: str) -> Method {
+    let full = "$service/$domain/$name"
+    let id = method_id(full, shape_of_params<P>(param), if result.len() > 0 { result.clone() } else { shape_of<R>() }, errors)
+    Method { full, id, auth: auth.clone(), stream: way == 1, reads: way != 0 }
+}
+
+/// The params of a method without params: nothing may be there.
+pub fn run0(params: Vec<u8>) fails { Malformed } {
+    if params.len() != 0 { fail Malformed { what: "bytes too many" } }
+}
+
+pub fn run1<P: Wire>(params: Vec<u8>) -> P fails { Malformed } { unpack_param<P>(params.clone())? }
+
+/// The param of a live stream, from what it is narrowed to.
+pub fn narrow_param<P: Wire>(q: Query, name: str) -> P fails { Malformed } { P.narrow(q, name)? }
+
+pub fn no_params(q: Query) fails { Malformed } {
+    if q.pairs.len() != 0 { fail Malformed { what: "this stream cannot be narrowed" } }
+}
+
+pub fn no_stream() -> Follow fails { Fault } { fail Fault { status: 14, code: -32601, text: "there is no such stream" } }
+
+pub fn no_method() -> Vec<u8> fails { Fault } { fail Fault { status: 14, code: -32601, text: "there is no such method" } }
+
+pub fn remote0<R: Wire>(peer: Peer, domain: str, name: str, errors: str) -> R needs { std.sys.Net } fails { Fault } {
+    ask<R>(peer, method0<R>(peer.service, domain, name, "", errors, 0, "").id, [])?
+}
+
+pub fn remote1<P: Wire, R: Wire>(peer: Peer, domain: str, name: str, param: str, errors: str, p: P) -> R
+    needs { std.sys.Net } fails { Fault }
+{
+    ask<R>(peer, method1<P, R>(peer.service, domain, name, param, "", errors, 0, "").id, pack_param<P>(p))?
+}
+
+priv fn str_ty(mut b: std.meta.Builder) -> std.meta.Ty { std.meta.push_ty(mut b, std.meta.TyNode.Str) }
+
+priv fn param_of(name: str, ty: std.meta.Ty, convention: std.meta.Convention) -> std.meta.ParamSig {
+    std.meta.ParamSig { name: name.clone(), ty, convention, attrs: [], refined: .None }
+}
+
+@budget(max_steps: 5000000)
+pub fn derive_api(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Service { ops, attrs, .. } = info.shape else {
+        fail std.meta.Refused { field: "", reason: "rpcbin.Api is for a service" }
+    }
+    let domain = ""
+    for a in attrs { if a.by.id == s.trait_def.id { domain = std.meta.attr_str(a.args, "domain", "")? } }
+    // It is part of every method id, so a guess would only show as `unknown_method` later.
+    if domain.len() == 0 { fail std.meta.Refused { field: "", reason: "name the domain: @rpcbin.Api(domain: \"logs\")" } }
+    let method_def = std.meta.declared_use(s, "rpcbin.Method")?
+    let peer_def = std.meta.declared_use(s, "rpcbin.Peer")?
+    let who_def = std.meta.declared_use(s, "rpcbin.SessionInfo")?
+    let vec_def = std.meta.declared_use(s, "std.Vec")?
+    let net = std.meta.declared_use(s, "std.sys.Net")?
+    let method0 = std.meta.declared_use(s, "rpcbin.method0")?
+    let method1 = std.meta.declared_use(s, "rpcbin.method1")?
+    let run0 = std.meta.declared_use(s, "rpcbin.run0")?
+    let run1 = std.meta.declared_use(s, "rpcbin.run1")?
+    let remote0 = std.meta.declared_use(s, "rpcbin.remote0")?
+    let remote1 = std.meta.declared_use(s, "rpcbin.remote1")?
+    let no_method = std.meta.declared_use(s, "rpcbin.no_method")?
+    let pack_def = std.meta.declared_use(s, "rpcbin.pack")?
+    let op_def = std.meta.declared_use(s, "rpcbin.Op")?
+    let follow_def = std.meta.declared_use(s, "rpcbin.Follow")?
+    let query_def = std.meta.declared_use(s, "rpcbin.Query")?
+    let narrow_param = std.meta.declared_use(s, "rpcbin.narrow_param")?
+    let no_params = std.meta.declared_use(s, "rpcbin.no_params")?
+    let no_stream = std.meta.declared_use(s, "rpcbin.no_stream")?
+    let b = std.meta.builder(s)
+    let follow_ty = std.meta.named_ty(mut b, follow_def)
+    let query_ty = std.meta.named_ty(mut b, query_def)
+    let streams: Vec<std.meta.MatchArm> = []
+    let text = str_ty(mut b)
+    let number = std.meta.u64_ty(mut b)
+    let byte = std.meta.push_ty(mut b, std.meta.TyNode.Scalar { kind: .U8 })
+    let bytes = std.meta.push_ty(mut b, std.meta.TyNode.Named { def: vec_def, args: [byte] })
+    let method_ty = std.meta.named_ty(mut b, method_def)
+    let methods_ty = std.meta.push_ty(mut b, std.meta.TyNode.Named { def: vec_def, args: [method_ty] })
+    let who_ty = std.meta.named_ty(mut b, who_def)
+    let peer_ty = std.meta.named_ty(mut b, peer_def)
+    let net_ty = std.meta.named_ty(mut b, net)
+    let target_ty = std.meta.named_ty(mut b, s.target)
+    let (p0, p1, p2) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1), std.meta.param(mut b, 2))
+    let peer = std.meta.local(mut b, "peer")
+    let target = s.target
+    let rows: Vec<std.meta.Expr> = []
+    let arms: Vec<std.meta.MatchArm> = []
+    let remotes: Vec<std.meta.ImplFn> = []
+    for i in 0..ops.len() {
+        let sig = ops[i].sig.clone()
+        let name = sig.name.clone()
+        let ret = sig.return_type
+        let n = sig.params.len()
+        if n > 1 { fail std.meta.Refused { field: name, reason: "a method takes one value or none: put more in one object" } }
+        let result: std.meta.Expr = p0
+        let auth = ""
+        let errors = ""
+        let given = ""
+        let reads = false
+        for a in ops[i].attrs {
+            if a.by.id == op_def.id {
+                auth = std.meta.attr_str(a.args, "auth", "")?
+                errors = std.meta.attr_str(a.args, "errors", "")?
+                given = std.meta.attr_str(a.args, "result", "")?
+                reads = std.meta.attr_bool(a.args, "reads")?
+            }
+        }
+        let is_stream = std.meta.ty_node(s, ret) is std.meta.TyNode.Named { def, .. } && def.id == follow_def.id
+        let way = std.meta.u64_lit(mut b, if is_stream { 1 } else if reads { 2 } else { 0 })
+        let key = std.meta.push_pat(mut b, std.meta.PatNode.U64 { value: i })
+        if n == 0 {
+            rows.push(quote { $method0::<$ret>($p0, $domain, $name, $auth, $errors, $way, $given) })
+            result = quote { $run0($p2)?; $pack_def::<$ret>($target.$name()?) }
+            if is_stream { streams.push(std.meta.arm(mut b, key, quote { $no_params($p2)?; $target.$name()? })) }
+            remotes.push(put_fn(name, quote { $remote0::<$ret>($peer, $domain, $name, $errors)? }))
+        } else {
+            let p = sig.params[0].clone()
+            let pname = p.name.clone()
+            rows.push(quote { $method1::<$(p.ty), $ret>($p0, $domain, $name, $pname, $auth, $errors, $way, $given) })
+            result = quote { $pack_def::<$ret>($target.$name($run1::<$(p.ty)>($p2)?)?) }
+            if is_stream { streams.push(std.meta.arm(mut b, key, quote { $target.$name($narrow_param::<$(p.ty)>($p2, $pname)?)? })) }
+            let value = std.meta.local(mut b, p.name)
+            remotes.push(put_fn(name, quote { $remote1::<$(p.ty), $ret>($peer, $domain, $name, $pname, $errors, $value)? }))
+        }
+        arms.push(std.meta.arm(mut b, key, result))
+    }
+    let wild = std.meta.wild_pat(mut b)
+    arms.push(std.meta.arm(mut b, wild, quote { $no_method()? }))
+    streams.push(std.meta.arm(mut b, wild, quote { $no_stream()? }))
+    let follow = std.meta.match_expr(mut b, p0, streams)
+    let list = quote { [..$rows] }
+    let run = std.meta.match_expr(mut b, p0, arms)
+    let short = info.name.clone()
+    std.meta.items(b, [
+        std.meta.Item.Fn {
+            name: "$short.Rpc.methods",
+            params: [param_of("service", text, .Read)],
+            return_type: methods_ty, needs: [], overflow: .Default, body: list,
+        },
+        std.meta.Item.Fn {
+            name: "$short.Rpc.dispatch",
+            params: [param_of("index", number, .Read), param_of("who", who_ty, .Read), param_of("params", bytes, .Read)],
+            return_type: bytes, needs: [target_ty], overflow: .Default, body: run,
+        },
+        std.meta.Item.Fn {
+            name: "$short.Rpc.follow",
+            params: [param_of("index", number, .Read), param_of("who", who_ty, .Read), param_of("query", query_ty, .Read)],
+            return_type: follow_ty, needs: [target_ty], overflow: .Default, body: follow,
+        },
+        std.meta.Item.Layer {
+            name: "$short.Remote",
+            params: [param_of("peer", peer_ty, .Read)],
+            needs: [net_ty], ops: remotes,
+        },
+    ])
+}

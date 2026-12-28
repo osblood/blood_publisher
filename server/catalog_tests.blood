@@ -1,0 +1,33 @@
+/// The walk, on files in memory.
+namespace publisher.catalog
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.write_text(path, text)?
+}
+
+test "only books in a marked folder, at most two deep in a repository" {
+    provide { std.sys.MemFs } {
+        for f in ["/c/r/.git/HEAD", "/c/r/docs/.collection_docs", "/c/r/docs/b/booklet.toml", "/c/r/docs/_no/booklet.toml", "/c/r/docs/plain/x.md",
+            "/c/r/x/y/.collection_docs", "/c/r/x/y/two/booklet.toml", "/c/r/x/y2/z/.collection_docs", "/c/r/x/y2/z/deep/booklet.toml",
+            "/c/r/.h/.collection_docs", "/c/r/.h/n/booklet.toml", "/c/own/s/.git", "/c/own/s/docs/.collection_docs", "/c/own/s/docs/b/booklet.toml",
+            "/c/norepo/docs/.collection_docs", "/c/norepo/docs/b/booklet.toml"] { put(f, "")? }
+        put("/c/r/docs/b/booklet.toml", "title = \"The B\"\n[toc]\ndepth = 3\n")?
+        put("/c/r/x/y/.collection_docs", "named\n")?
+        let p = Places { code: "/c", data: "/d" }
+        let ids = [b.id.clone() for b in all_books(p)]
+        assert ids == ["own/s/docs/b", "r/docs/b", "r/x/y/two"]
+        assert scan(p).len() == 3
+        assert [f.collection.name.clone() for f in scan(p) if f.collection.id == "r/x/y"] == ["named"]
+        let .Some(b) = find(p, "/c/r/docs/b") else { assert false; return }
+        assert b.title == "The B" && b.repo == "r" && b.url is .None && !b.stale
+        assert find(p, "r/docs/_no") is .None && find(p, "../c/r/docs/b") is .None && find(p, "/etc") is .None
+
+        put(p.page_of("r/docs/b"), "page")?
+        let .Some(old) = find(p, "r/docs/b") else { assert false; return }
+        assert old.url == .Some("/r/docs/b.html")
+        put(p.stamp_of("r/docs/b"), "9000000000000000000")?
+        let .Some(new) = find(p, "r/docs/b") else { assert false; return }
+        assert !new.stale
+    }
+}

@@ -1,0 +1,285 @@
+/// The packed form of every plain type of oschema.
+namespace rpcbin
+
+/// `otime`: seconds since 1970.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(transparent)
+pub struct Time { pub secs: i64 }
+
+/// `obin`: raw bytes.
+@derive(Eq, std.Json)
+@std.Json(transparent)
+pub struct Bin { pub bytes: Vec<u8> }
+
+priv fn zigzag(v: i64) -> u64 {
+    if v >= 0 { v.to_u64() << 1 } else { ((0 - (v + 1)).to_u64() << 1) | 1 }
+}
+
+priv fn unzigzag(v: u64) -> i64 {
+    let half = (v >> 1).to_i64()
+    if v & 1 == 0 { half } else { 0 - half - 1 }
+}
+
+priv fn get_uint(mut r: Reader, max: u64) -> u64 fails { Malformed } {
+    let v = r.varint()?
+    if v > max { fail Malformed { what: "$v is more than $max" } }
+    v
+}
+
+priv fn get_int(mut r: Reader, min: i64, max: i64) -> i64 fails { Malformed } {
+    let v = unzigzag(r.varint()?)
+    if v < min || v > max { fail Malformed { what: "$v is not from $min to $max" } }
+    v
+}
+
+priv fn get_float(mut r: Reader, bytes: u64) -> u64 fails { Malformed } {
+    let v: u64 = 0
+    for i in 0..bytes { v |= r.byte()?.to_u64() << (8 * i) }
+    v
+}
+
+priv fn put_float(mut out: Vec<u8>, bits: u64, bytes: u64) { for i in 0..bytes { out.push(((bits >> (8 * i)) & 255).to_u8()) } }
+
+/// A whole number of a narrowed stream.
+priv fn narrow_uint(q: Query, name: str, max: u64) -> u64 fails { Malformed } {
+    let text = q.need(name)?
+    let v: u64 = 0
+    if text.len() == 0 { fail Malformed { what: "`$name` is no number" } }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { fail Malformed { what: "`$name` is no number" } }
+        let d = (c - '0').to_u64()
+        if d > max || v > (max - d) / 10 { fail Malformed { what: "`$name` is more than $max" } }
+        v = v * 10 + d
+    }
+    v
+}
+
+pub fn put_text(mut out: Vec<u8>, x: str) {
+    put_varint(mut out, x.len())
+    for i in 0..x.len() { out.push(x.byte(i)) }
+}
+
+impl Wire for u8 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, x.to_u64()) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_uint(mut r, 255)?.to_u8() }
+    fn shape(mut s: Shape) { s.text.push("u255") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { narrow_uint(q, name, 255)?.to_u8() }
+}
+
+impl Wire for u16 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, x.to_u64()) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_uint(mut r, 65535)?.to_u16() }
+    fn shape(mut s: Shape) { s.text.push("u65535") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { narrow_uint(q, name, 65535)?.to_u16() }
+}
+
+impl Wire for u32 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, x.to_u64()) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_uint(mut r, 4294967295)?.to_u32() }
+    fn shape(mut s: Shape) { s.text.push("u4294967295") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { narrow_uint(q, name, 4294967295)?.to_u32() }
+}
+
+impl Wire for u64 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, x) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { r.varint()? }
+    fn shape(mut s: Shape) { s.text.push("u18446744073709551615") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { narrow_uint(q, name, 18446744073709551615)? }
+}
+
+impl Wire for i8 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, zigzag(x.to_i64())) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_int(mut r, -128, 127)?.to_i8() }
+    fn shape(mut s: Shape) { s.text.push("i-128..127") }
+}
+
+impl Wire for i16 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, zigzag(x.to_i64())) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_int(mut r, -32768, 32767)?.to_i16() }
+    fn shape(mut s: Shape) { s.text.push("i-32768..32767") }
+}
+
+impl Wire for i32 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, zigzag(x.to_i64())) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { get_int(mut r, -2147483648, 2147483647)?.to_i32() }
+    fn shape(mut s: Shape) { s.text.push("i-2147483648..2147483647") }
+}
+
+impl Wire for i64 {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, zigzag(x)) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { unzigzag(r.varint()?) }
+    fn shape(mut s: Shape) { s.text.push("i-9223372036854775808..9223372036854775807") }
+}
+
+impl Wire for f32 {
+    fn put(x: Self, mut out: Vec<u8>) { put_float(mut out, x.to_bits().to_u64(), 4) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { std.f32.from_bits(get_float(mut r, 4)?.to_u32()) }
+    fn shape(mut s: Shape) { s.text.push("f32") }
+}
+
+impl Wire for f64 {
+    fn put(x: Self, mut out: Vec<u8>) { put_float(mut out, x.to_bits(), 8) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { std.f64.from_bits(get_float(mut r, 8)?) }
+    fn shape(mut s: Shape) { s.text.push("f64") }
+}
+
+impl Wire for Time {
+    fn put(x: Self, mut out: Vec<u8>) { put_varint(mut out, zigzag(x.secs)) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { Time { secs: unzigzag(r.varint()?) } }
+    fn shape(mut s: Shape) { s.text.push("time") }
+}
+
+impl Wire for str {
+    fn put(x: Self, mut out: Vec<u8>) { put_text(mut out, x) }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        let n = r.varint()?
+        let b = r.take(n)?
+        try { std.text.from_utf8(b)? } catch { std.Malformed { .. } => fail Malformed { what: "text that is not UTF-8" } }
+    }
+    fn shape(mut s: Shape) { s.text.push("str") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { q.need(name)? }
+}
+
+impl Wire for Bin {
+    fn put(x: Self, mut out: Vec<u8>) {
+        put_varint(mut out, x.bytes.len())
+        for b in x.bytes { out.push(b) }
+    }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        let n = r.varint()?
+        Bin { bytes: r.take(n)? }
+    }
+    fn shape(mut s: Shape) { s.text.push("bin") }
+}
+
+impl <T: Wire> Wire for Vec<T> {
+    fn put(x: Self, mut out: Vec<u8>) {
+        put_varint(mut out, x.len())
+        for i in 0..x.len() { T.put(x[i], mut out) }
+    }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        let n = r.varint()?
+        if n > r.left() { fail Malformed { what: "a list longer than what is left" } }
+        let out: Vec<T> = Vec.new()
+        for _ in 0..n { out.push(T.get(mut r)?) }
+        out
+    }
+    fn shape(mut s: Shape) {
+        s.text.push("[")
+        T.shape(mut s)
+        s.text.push("]")
+    }
+}
+
+/// `{str: T}`: by its keys, sorted; one key once.
+impl <T: Wire> Wire for Map<str, T> {
+    fn put(x: Self, mut out: Vec<u8>) {
+        let keys = [k.clone() for k in x.keys_view()]
+        keys.sort()
+        put_varint(mut out, keys.len())
+        for k in keys {
+            put_text(mut out, k)
+            if x.get_view(k) is .Some(v) { T.put(v, mut out) }
+        }
+    }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        let n = r.varint()?
+        if n > r.left() { fail Malformed { what: "a map longer than what is left" } }
+        let out: Map<str, T> = Map.new()
+        let last = ""
+        for i in 0..n {
+            let k: str = Wire.get(mut r)?
+            if i > 0 && std.text.cmp(last, k) != .Less { fail Malformed { what: "keys that are not in their order" } }
+            last = k.clone()
+            let v: T = T.get(mut r)?
+            let _ = out.insert(k, v)
+        }
+        out
+    }
+    fn shape(mut s: Shape) {
+        s.text.push("map{")
+        T.shape(mut s)
+        s.text.push("}")
+    }
+}
+
+/// A type that holds itself needs a box.
+impl <T: Wire> Wire for Box<T> {
+    fn put(x: Self, mut out: Vec<u8>) { T.put(x.view(), mut out) }
+    fn get(mut r: Reader) -> Self fails { Malformed } { Box.new(T.get(mut r)?) }
+    fn shape(mut s: Shape) { T.shape(mut s) }
+}
+
+impl <A: Wire, B: Wire> Wire for (A, B) {
+    fn put(x: Self, mut out: Vec<u8>) {
+        A.put(x.0, mut out)
+        B.put(x.1, mut out)
+    }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        let a: A = A.get(mut r)?
+        let b: B = B.get(mut r)?
+        (a, b)
+    }
+    fn shape(mut s: Shape) {
+        s.text.push("(")
+        A.shape(mut s)
+        s.text.push(",")
+        B.shape(mut s)
+        s.text.push(",)")
+    }
+}
+
+impl <T: Wire> Wire for Option<T> {
+    fn bits() -> u64 { 1 + T.bits() }
+    fn put(x: Self, mut out: Vec<u8>) {
+        match x {
+            .Some(v) => { out.push(1); T.put(v, mut out) },
+            .None => out.push(0),
+        }
+    }
+    fn put_field(x: Self, mut out: Vec<u8>, mut b: Bits) {
+        match x {
+            .Some(v) => { put_bit(mut out, mut b, true); T.put_field(v, mut out, mut b) },
+            .None => { put_bit(mut out, mut b, false); b.next += T.bits() },
+        }
+    }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        match r.byte()? {
+            0 => .None,
+            1 => .Some(T.get(mut r)?),
+            _ => fail Malformed { what: "neither there nor absent" },
+        }
+    }
+    fn get_field(mut r: Reader, mut b: Bits) -> Self fails { Malformed } {
+        if get_bit(r, mut b) { return .Some(T.get_field(mut r, mut b)?) }
+        for _ in 0..T.bits() { if get_bit(r, mut b) { fail Malformed { what: "a value of a field that is absent" } } }
+        .None
+    }
+    fn shape(mut s: Shape) { T.shape(mut s) }
+    fn mark() -> str { "?" }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } {
+        if q.get(name) is .None { return .None }
+        .Some(T.narrow(q, name)?)
+    }
+}
+
+impl Wire for () {
+    fn put(x: Self, mut out: Vec<u8>) { () }
+    fn get(mut r: Reader) -> Self fails { Malformed } { () }
+    fn shape(mut s: Shape) { s.text.push("unit") }
+}
+
+/// `oaddress`.
+@derive(Wire, std.Json)
+@Wire(inline: true)
+pub struct Address {
+    pub country: str,
+    pub r#region: Option<str> = .None,
+    pub city: Option<str> = .None,
+    pub postal_code: Option<str> = .None,
+    pub street: Option<str> = .None,
+    pub number: Option<str> = .None,
+    pub unit: Option<str> = .None,
+    pub location: Option<str> = .None,
+}

@@ -1,0 +1,27 @@
+/// The id of a row, a job or an object: its number in base 36, of four to six signs.
+namespace rpcbin
+
+priv const DIGITS: str = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+pub fn sid_of(number: u64) -> str {
+    let out = ""
+    let v = number
+    while v > 0 || out.len() < 4 {
+        let at = v % 36
+        out = "${DIGITS[at..at + 1]}$out"
+        v /= 36
+    }
+    out
+}
+
+/// The number of a sid, or `.None` when it is none.
+pub fn number_of(sid: str) -> Option<u64> {
+    if sid.len() < 4 || sid.len() > 6 { return .None }
+    let v: u64 = 0
+    for i in 0..sid.len() {
+        let c = sid.byte(i)
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'z' { (c - 'a').to_u64() + 10 } else { return .None }
+        v = v * 36 + d
+    }
+    .Some(v)
+}

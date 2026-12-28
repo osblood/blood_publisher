@@ -1,0 +1,114 @@
+/// The rules of live streams, without a socket.
+namespace rpcbin
+
+priv fn names(b: Batch) -> str {
+    let .Send { message, last, .. } = b else { return if b is .Wait { "wait" } else { "gone" } }
+    let out = if last { "last" } else { "more" }
+    try {
+        let r = Reader.new(message.clone())
+        let _ = r.take(2)?
+        for _ in 0..r.varint()? {
+            let _ = r.varint()?
+            let _: str = Wire.get(mut r)?
+            let name: str = Wire.get(mut r)?
+            let json: str = Wire.get(mut r)?
+            out.push(" $name$json")
+        }
+    } catch { Malformed { what } => out.push(" broken: $what") }
+    out
+}
+
+priv fn first_id(state: std.sync.Mutex<BusState>, topic: str) -> str {
+    state.with { mut s =>
+        for (_, t) in s.lives.entries() { if t.name == topic && t.kept.len() > 0 { return t.kept[0].id.clone() } }
+        ""
+    }
+}
+
+test "a stream gets what is new, once, and then its end" {
+    provide { std.sys.Host } {
+        let bus = Bus.new()
+        defer Bus.close(move bus)
+        add_event(bus.state, bus.due, "a", "e", "0", false, 100)
+        let id = do_follow(bus.state, "a", "", 9, 1, 100) ?? 0
+        assert names(do_batch(bus.state, id)) == "wait"
+        add_event(bus.state, bus.due, "a", "e", "1", false, 100)
+        add_event(bus.state, bus.due, "b", "e", "2", false, 100)
+        add_event(bus.state, bus.due, "a", "e", "3", false, 100)
+        assert names(do_batch(bus.state, id)) == "more e1 e3"
+        assert names(do_batch(bus.state, id)) == "wait"
+        add_event(bus.state, bus.due, "a", "done", "4", true, 100)
+        assert names(do_batch(bus.state, id)) == "last done4"
+        assert do_end(bus.state, id) == 1
+        assert names(do_batch(bus.state, id)) == "wait"
+    }
+}
+
+test "after a break it goes on where it was, or says what is missing" {
+    provide { std.sys.Host } {
+        let bus = Bus.new()
+        defer Bus.close(move bus)
+        for i in 0..3 { add_event(bus.state, bus.due, "a", "e", "$i", false, 100) }
+        let id = do_follow(bus.state, "a", first_id(bus.state, "a"), 9, 1, 100) ?? 0
+        assert names(do_batch(bus.state, id)) == "more e1 e2"
+        // More than the bus keeps, while it does not read.
+        for i in 3..303 { add_event(bus.state, bus.due, "a", "e", "$i", false, 100) }
+        assert names(do_batch(bus.state, id)).starts_with("more lagged{\"dropped\":44} e47 e48 ")
+        let old = do_follow(bus.state, "a", "7-7", 9, 2, 100) ?? 0
+        assert names(do_batch(bus.state, old)).starts_with("more lagged{\"dropped\":0} e47 ")
+    }
+}
+
+test "a connection is not closed while something is sent to it" {
+    provide { std.sys.Host } {
+        let bus = Bus.new()
+        defer Bus.close(move bus)
+        let id = do_follow(bus.state, "a", "", 9, 5, 100) ?? 0
+        assert !do_leave(bus.state, id)
+        assert names(do_batch(bus.state, id)) == "gone"
+        let next = do_follow(bus.state, "a", "", 9, 6, 100) ?? 0
+        assert names(do_batch(bus.state, next)) == "wait"
+        assert do_leave(bus.state, next)
+    }
+}
+
+test "who comes back within a minute after the end still gets it, later it is a new life" {
+    provide { std.sys.Host } {
+        let bus = Bus.new()
+        defer Bus.close(move bus)
+        add_event(bus.state, bus.due, "a", "e", "1", false, 100)
+        let had = first_id(bus.state, "a")
+        add_event(bus.state, bus.due, "a", "e", "2", false, 100)
+        add_event(bus.state, bus.due, "a", "done", "3", true, 100)
+        let id = do_follow(bus.state, "a", had, 9, 1, 159) ?? 0
+        assert names(do_batch(bus.state, id)) == "last e2 done3"
+        assert do_end(bus.state, id) == 1
+        // Without an id it is from now on: a new life.
+        let new = do_follow(bus.state, "a", "", 9, 2, 159) ?? 0
+        assert names(do_batch(bus.state, new)) == "wait"
+        add_event(bus.state, bus.due, "a", "e", "4", false, 159)
+        assert names(do_batch(bus.state, new)) == "more e4"
+        // The new life has event 1 too: its id is another one.
+        let back = do_follow(bus.state, "a", had, 9, 3, 159) ?? 0
+        assert names(do_batch(bus.state, back)) == "more lagged{\"dropped\":0} e4"
+        add_event(bus.state, bus.due, "b", "done", "5", true, 100)
+        let late = do_follow(bus.state, "b", first_id(bus.state, "b"), 9, 4, 160) ?? 0
+        assert names(do_batch(bus.state, late)) == "more lagged{\"dropped\":0}"
+    }
+}
+
+test "what is kept has a most in bytes, and the last event always gets through" {
+    provide { std.sys.Host } {
+        let bus = Bus.new()
+        defer Bus.close(move bus)
+        let big = "x".repeat(400000)
+        let id = do_follow(bus.state, "a", "", 9, 1, 100) ?? 0
+        assert names(do_batch(bus.state, id)) == "wait"
+        for _ in 0..5 { add_event(bus.state, bus.due, "a", "e", big, false, 100) }
+        assert names(do_batch(bus.state, id)).starts_with("more lagged{\"dropped\":3} e")
+        add_event(bus.state, bus.due, "a", "e", big.repeat(4), false, 100)
+        assert names(do_batch(bus.state, id)).starts_with("more ex")
+        for i in 0..100 { add_event(bus.state, bus.due, "t$i", "e", big, false, 100 + i) }
+        assert bus.state.with { mut s => s.bytes <= ALL_BYTES && s.bytes > 0 }
+    }
+}

@@ -1,0 +1,211 @@
+/// Values to bytes and back, as `herolib_rpc::pack` does it (spec page 07, Packing Params and
+/// Results). Only values travel: no names, no types.
+namespace rpcbin
+
+/// Bytes that are not a value of the type, or not in its one form.
+pub struct Malformed { pub what: str }
+
+/// What is left to read. Every read is bounded by the input.
+pub struct Reader {
+    priv bytes: Vec<u8>,
+    priv at: u64,
+}
+
+pub fn Reader.new(move bytes: Vec<u8>) -> Reader { Reader { bytes, at: 0 } }
+
+pub fn Reader.left(r: Reader) -> u64 { r.bytes.len() - r.at }
+
+pub fn Reader.byte(mut r: Reader) -> u8 fails { Malformed } {
+    if r.left() == 0 { fail Malformed { what: "cut" } }
+    let b = r.bytes[r.at]
+    r.at += 1
+    b
+}
+
+pub fn Reader.take(mut r: Reader, n: u64) -> Vec<u8> fails { Malformed } {
+    if n > r.left() { fail Malformed { what: "cut" } }
+    let out = r.bytes.slice(r.at, r.at + n)
+    r.at += n
+    out
+}
+
+/// A varint in its shortest form.
+pub fn Reader.varint(mut r: Reader) -> u64 fails { Malformed } {
+    let v: u64 = 0
+    for i in 0..10 {
+        let b = r.byte()?.to_u64()
+        let bits = b & 127
+        if i == 9 && bits > 1 { fail Malformed { what: "a number above u64" } }
+        v |= bits << (7 * i)
+        if b < 128 {
+            if i > 0 && b == 0 { fail Malformed { what: "a number that is not in its shortest form" } }
+            return v
+        }
+    }
+    fail Malformed { what: "a number that is too long" }
+}
+
+pub fn put_varint(mut out: Vec<u8>, value: u64) {
+    let v = value
+    while v >= 128 {
+        out.push(((v & 127) | 128).to_u8())
+        v >>= 7
+    }
+    out.push(v.to_u8())
+}
+
+/// The bits in front of an object: where they start, and the next one.
+@derive(Copy)
+pub struct Bits {
+    pub base: u64,
+    pub next: u64,
+}
+
+/// Leaves room for `n` bits in front of the fields.
+pub fn open_object(mut out: Vec<u8>, n: u64) -> Bits {
+    let base = out.len()
+    for i in 0..(n + 7) / 8 { out.push(0) }
+    Bits { base, next: 0 }
+}
+
+pub fn put_bit(mut out: Vec<u8>, mut b: Bits, on: bool) {
+    if on {
+        let at = b.base + b.next / 8
+        let mask: u64 = 1 << (b.next % 8)
+        out[at] = (out[at].to_u64() | mask).to_u8()
+    }
+    b.next += 1
+}
+
+/// Reads past the bits, and refuses bits that no field has.
+pub fn enter_object(mut r: Reader, n: u64) -> Bits fails { Malformed } {
+    let base = r.at
+    let bytes = (n + 7) / 8
+    if bytes > r.left() { fail Malformed { what: "cut" } }
+    r.at += bytes
+    if n % 8 != 0 && (r.bytes[base + bytes - 1].to_u64() >> (n % 8)) != 0 {
+        fail Malformed { what: "a bit that is no field" }
+    }
+    Bits { base, next: 0 }
+}
+
+pub fn get_bit(r: Reader, mut b: Bits) -> bool {
+    let on = (r.bytes[b.base + b.next / 8].to_u64() >> (b.next % 8)) & 1
+    b.next += 1
+    on == 1
+}
+
+/// The shape of a type as one text: what a method id is a hash of.
+pub struct Shape {
+    pub text: str,
+    /// Objects in the order they are met; the second time only the number is written.
+    priv met: Vec<str>,
+}
+
+pub fn Shape.new() -> Shape { Shape { text: "", met: [] } }
+
+/// Whether the fields of object `path` must be written now.
+pub fn Shape.enter(mut s: Shape, path: str) -> bool {
+    for i in 0..s.met.len() {
+        if s.met[i] == path {
+            s.text.push("#$i")
+            return false
+        }
+    }
+    let n = s.met.len()
+    s.text.push("#$n{")
+    s.met.push(path.clone())
+    true
+}
+
+/// An object without a name: never the same as one before.
+pub fn Shape.enter_inline(mut s: Shape) {
+    s.text.push("#${s.met.len()}{")
+    s.met.push("")
+}
+
+pub fn close_shape(mut s: Shape) { s.text.push("}") }
+
+// What a derived object calls for each of its fields, in the order of their names.
+
+pub fn field_bits<T: Wire>() -> u64 { T.bits() }
+
+pub fn field_put<T: Wire>(x: T, mut out: Vec<u8>, mut b: Bits) { T.put_field(x, mut out, mut b) }
+
+pub fn field_get<T: Wire>(mut r: Reader, mut b: Bits) -> T fails { Malformed } { T.get_field(mut r, mut b)? }
+
+pub fn field_shape<T: Wire>(mut s: Shape, name: str) {
+    s.text.push("\"$name\"${T.mark()}:")
+    T.shape(mut s)
+    s.text.push(",")
+}
+
+pub fn field_narrow<T: Wire>(q: Query, name: str) -> T fails { Malformed } { T.narrow(q, name)? }
+
+pub fn no_text(name: str) -> str fails { Malformed } { fail Malformed { what: "`$name` is missing" } }
+
+/// The text of `name`, which must be there.
+pub fn Query.need(q: Query, name: str) -> str fails { Malformed } {
+    if q.get(name) is .Some(v) { v } else { no_text(name)? }
+}
+
+pub fn word_shape(mut s: Shape, words: str) { s.text.push("enum[$words]") }
+
+/// What a stream is narrowed to: names and values, as text.
+pub struct Query { pub pairs: Vec<(str, str)> }
+
+pub fn Query.get(q: Query, name: str) -> Option<str> {
+    for (k, v) in q.pairs { if k == name { return .Some(v.clone()) } }
+    .None
+}
+
+pub struct Wire.Attrs {
+    /// On a word: how it is written, when that is not its name in small letters.
+    pub word: str = "",
+    /// On an object that the schema has no name for: its fields are written each time.
+    pub inline: bool = false,
+}
+
+/// A type that has a packed form. Derive it on a struct (an object) or on an enum without
+/// fields (a list of words). What is the same for all plain types has a default here.
+@deriver(derive_wire, attrs: Wire.Attrs, uses: [
+    Bits, open_object, enter_object, put_varint, Reader.varint, Malformed, Shape.enter, close_shape,
+    field_bits, field_put, field_get, field_shape, word_shape, field_narrow, Shape.enter_inline,
+    Query, Query.need,
+])
+pub trait Wire {
+    fn put(x: Self, mut out: Vec<u8>)
+    fn get(mut r: Reader) -> Self fails { Malformed }
+    fn shape(mut s: Shape)
+    /// How many bits it takes in front of the object that holds it.
+    fn bits() -> u64 { 0 }
+    /// As a field: its bits go in front, the rest behind.
+    fn put_field(x: Self, mut out: Vec<u8>, mut b: Bits) { Self.put(x, mut out) }
+    fn get_field(mut r: Reader, mut b: Bits) -> Self fails { Malformed } { Self.get(mut r)? }
+    /// What stands between the name of a field and its type: `?` when it may be absent.
+    fn mark() -> str { "" }
+    /// The param `name` of a live stream, from what the stream is narrowed to.
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } { fail Malformed { what: "`$name` cannot be given for a stream" } }
+}
+
+impl Wire for bool {
+    fn bits() -> u64 { 1 }
+    fn put(x: Self, mut out: Vec<u8>) { out.push(if x { 1 } else { 0 }) }
+    fn put_field(x: Self, mut out: Vec<u8>, mut b: Bits) { put_bit(mut out, mut b, x) }
+    fn get(mut r: Reader) -> Self fails { Malformed } {
+        match r.byte()? {
+            0 => false,
+            1 => true,
+            _ => fail Malformed { what: "a yes/no that is neither" },
+        }
+    }
+    fn get_field(mut r: Reader, mut b: Bits) -> Self fails { Malformed } { get_bit(r, mut b) }
+    fn shape(mut s: Shape) { s.text.push("bool") }
+    fn narrow(q: Query, name: str) -> Self fails { Malformed } {
+        match q.need(name)? {
+            "true" | "1" => true,
+            "false" | "0" => false,
+            _ => fail Malformed { what: "`$name` is not true or false" },
+        }
+    }
+}

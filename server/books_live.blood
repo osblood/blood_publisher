@@ -1,0 +1,21 @@
+/// The domain `books`: what the walk finds, as an answer.
+namespace publisher.books
+
+pub layer BooksApi.Live(p: publisher.catalog.Places): BooksApi needs { std.sys.Fs } {
+    fn book_list(filter: BookFilter) -> std.Vec<Book> fails { rpcbin.Fault } {
+        let word = std.text.ascii_lower_str(filter.text ?? "")
+        [b.clone() for b in publisher.catalog.all_books(p) if fits(b, filter, word)]
+    }
+
+    fn book_get(book: str) -> Book fails { rpcbin.Fault } {
+        if publisher.catalog.find(p, book) is .Some(b) { b } else { fail rpcbin.declared(0, "there is no book `$book`", .None) }
+    }
+
+    fn collection_list() -> std.Vec<Collection> fails { rpcbin.Fault } { [f.collection.clone() for f in publisher.catalog.scan(p)] }
+}
+
+priv fn fits(b: Book, f: BookFilter, word: str) -> bool {
+    if f.repo is .Some(r) && r != b.repo { return false }
+    if f.published is .Some(want) && want != (b.published_at is .Some(_)) { return false }
+    std.text.ascii_lower_str("${b.id} ${b.title}").contains(word)
+}

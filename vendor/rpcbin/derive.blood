@@ -1,0 +1,134 @@
+/// `@derive(rpcbin.Wire)`: the packed form of an object or of a list of words, from its
+/// declaration. This is all the code a type of a service needs.
+namespace rpcbin
+
+priv fn field_order(fields: Vec<std.meta.Field>) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..fields.len() { order.push(i) }
+    order.sort_by() { a, b => std.text.cmp(fields[a].name, fields[b].name) }
+    order
+}
+
+priv const LOWER: str = "abcdefghijklmnopqrstuvwxyz"
+
+/// `DebugInfo` is the word `debug_info`.
+pub fn word_of(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 { out.push("_") }
+            out.push(LOWER[(c - 'A').to_u64()..(c - 'A').to_u64() + 1])
+        } else {
+            out.push(name[i..i + 1])
+        }
+    }
+    out
+}
+
+priv fn put_fn(name: str, body: std.meta.Expr) -> std.meta.ImplFn {
+    std.meta.ImplFn { name: name.clone(), overflow: std.meta.OverflowMode.Default, body }
+}
+
+priv fn derive_object(s: std.meta.Schema, path: str, fields: Vec<std.meta.Field>) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let (p0, p1) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1))
+    let bits_def = std.meta.declared_use(s, "rpcbin.Bits")?
+    let field_bits = std.meta.declared_use(s, "rpcbin.field_bits")?
+    let field_put = std.meta.declared_use(s, "rpcbin.field_put")?
+    let field_get = std.meta.declared_use(s, "rpcbin.field_get")?
+    let field_shape = std.meta.declared_use(s, "rpcbin.field_shape")?
+    let field_narrow = std.meta.declared_use(s, "rpcbin.field_narrow")?
+    let inline = std.meta.attr_bool(std.meta.def_attrs(s, s.target), "inline")?
+    let shape_inline = std.meta.declared_use(s, "rpcbin.Shape.enter_inline")?
+    let open = std.meta.declared_use(s, "rpcbin.open_object")?
+    let enter = std.meta.declared_use(s, "rpcbin.enter_object")?
+    let shape_enter = std.meta.declared_use(s, "rpcbin.Shape.enter")?
+    let shape_close = std.meta.declared_use(s, "rpcbin.close_shape")?
+    let bits_ty = std.meta.named_ty(mut b, bits_def)
+    let cursor = std.meta.local(mut b, "w_bits")
+    let count = quote { 0u64 }
+    let puts: Vec<std.meta.Expr> = []
+    let shapes: Vec<std.meta.Expr> = []
+    let steps: Vec<std.meta.Step> = []
+    let narrowed: Vec<std.meta.FieldInit> = []
+    let inits: Vec<std.meta.FieldInit> = []
+    for i in field_order(fields) {
+        let f = fields[i].clone()
+        let name = f.name.clone()
+        count = quote { $count + $field_bits::<$(f.ty)>() }
+        puts.push(quote { $field_put::<$(f.ty)>($p0.$(f.name), mut $p1, mut $cursor) })
+        shapes.push(quote { $field_shape::<$(f.ty)>(mut $p0, $name) })
+        narrowed.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $field_narrow::<$(f.ty)>($p0, $name)? } })
+        let local = "w_".concat(f.name)
+        steps.push(std.meta.Step.Let { name: local.clone(), ty: f.ty, value: quote { $field_get::<$(f.ty)>(mut $p0, mut $cursor)? } })
+        inits.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.local(mut b, local) })
+    }
+    let fns: Vec<std.meta.ImplFn> = []
+    let all_puts = quote { ..$puts; }
+    fns.push(put_fn("put", std.meta.let_expr(mut b, "w_bits", bits_ty, quote { $open(mut $p1, $count) }, all_puts)))
+    let target = s.target
+    let built = quote { $target { ..$inits } }
+    let read = std.meta.seq(mut b, steps, built)
+    fns.push(put_fn("get", std.meta.let_expr(mut b, "w_bits", bits_ty, quote { $enter(mut $p0, $count)? }, read)))
+    shapes.push(quote { $shape_close(mut $p0) })
+    let inner = quote { ..$shapes; }
+    if inline { fns.push(put_fn("shape", quote { $shape_inline(mut $p0); $inner })) } else { fns.push(put_fn("shape", quote { if $shape_enter(mut $p0, $path) { $inner } else { () } })) }
+    // A stream is narrowed by the fields of its one param.
+    fns.push(put_fn("narrow", quote { $target { ..$narrowed } }))
+    std.meta.emit(b, fns)
+}
+
+priv fn derive_words(s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let (p0, p1) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1))
+    let put_varint = std.meta.declared_use(s, "rpcbin.put_varint")?
+    let varint = std.meta.declared_use(s, "rpcbin.Reader.varint")?
+    let malformed = std.meta.declared_use(s, "rpcbin.Malformed")?
+    let word_shape = std.meta.declared_use(s, "rpcbin.word_shape")?
+    let to: Vec<std.meta.MatchArm> = []
+    let from: Vec<std.meta.MatchArm> = []
+    let by_word: Vec<std.meta.MatchArm> = []
+    let words = ""
+    for i in 0..variants.len() {
+        let v = variants[i].clone()
+        if v.fields.len() != 0 { fail std.meta.Refused { field: v.name.clone(), reason: "a word holds no value" } }
+        if i > 0 { words.push(", ") }
+        let word = std.meta.attr_str(v.attrs, "word", word_of(v.name))?
+        words.push("\"$word\"")
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: s.target, variant: v.name.clone(), fields: [] })
+        let place = std.meta.u64_lit(mut b, i)
+        to.push(std.meta.arm(mut b, pat, place))
+        let key = std.meta.push_pat(mut b, std.meta.PatNode.U64 { value: i })
+        let unit = std.meta.enum_unit(mut b, s.target, v.name)
+        from.push(std.meta.arm(mut b, key, unit))
+        let text = std.meta.push_pat(mut b, std.meta.PatNode.Str { value: word.clone() })
+        let same = std.meta.enum_unit(mut b, s.target, v.name)
+        by_word.push(std.meta.arm(mut b, text, same))
+    }
+    let wild = std.meta.wild_pat(mut b)
+    from.push(std.meta.arm(mut b, wild, quote { fail $malformed { what: "a word that is not in the list" } }))
+    let fns: Vec<std.meta.ImplFn> = []
+    let place = std.meta.match_expr(mut b, p0, to)
+    fns.push(put_fn("put", quote { $put_varint(mut $p1, $place) }))
+    let number = quote { $varint(mut $p0)? }
+    fns.push(put_fn("get", std.meta.match_expr(mut b, number, from)))
+    fns.push(put_fn("shape", quote { $word_shape(mut $p0, $words) }))
+    // By its word: a stream is narrowed with text.
+    let query_need = std.meta.declared_use(s, "rpcbin.Query.need")?
+    let unknown = std.meta.wild_pat(mut b)
+    by_word.push(std.meta.arm(mut b, unknown, quote { fail $malformed { what: "a word that is not in the list" } }))
+    let given = quote { $query_need($p0, $p1)? }
+    fns.push(put_fn("narrow", std.meta.match_expr(mut b, given, by_word)))
+    std.meta.emit(b, fns)
+}
+
+@budget(max_steps: 5000000)
+pub fn derive_wire(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    match info.shape {
+        std.meta.DefShape.Struct { linear: false, fields } => derive_object(s, info.path, fields)?,
+        std.meta.DefShape.Enum { linear: false, variants } => derive_words(s, variants)?,
+        _ => fail std.meta.Refused { field: "", reason: "only an object or a list of words has a packed form" },
+    }
+}

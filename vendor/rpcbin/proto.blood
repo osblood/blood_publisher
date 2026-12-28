@@ -1,0 +1,107 @@
+/// The messages on `rpc_bin.sock` (spec page 10, The Socket of a Service): a length in 4 bytes,
+/// low byte first, then a kind and its content. One connection does one call at a time.
+namespace rpcbin
+
+pub const KIND_CALL: u8 = 0x22
+pub const KIND_REPLY: u8 = 0x23
+pub const KIND_STREAM_OPEN: u8 = 0x2b
+pub const KIND_EVENTS: u8 = 0x2d
+pub const KIND_INFO: u8 = 0x2f
+
+/// Most bytes of a call, and of an answer.
+pub const MAX_CALL: u64 = 2097152
+pub const MAX_ANSWER: u64 = 67108864
+
+/// What a reply says about the call (spec page 12, Errors and Repeats).
+@derive(Copy, Eq, Show)
+pub enum Status {
+    Ok, RpcError, BadFrame, NoSession, NotAllowed, RestartSession, BadParams, Busy, ServiceDown,
+    Timeout, Running, DoneBefore, Parts, Ended, UnknownMethod, DoesNotFit,
+}
+
+/// The answer to INFO.
+@derive(Wire)
+pub struct ServiceInfo {
+    pub name: str,
+    pub version: str,
+    pub commit: Bin,
+    pub methods: Bin,
+    pub ready: bool,
+    pub problem: str,
+}
+
+/// The result of a reply that is not ok.
+@derive(Wire)
+pub struct ErrorBody {
+    pub code: i64,
+    pub text: str,
+    pub data: Option<str>,
+}
+
+pub struct Reply {
+    pub status: u8,
+    pub result: Vec<u8>,
+}
+
+/// One param of a method, as an object with one field: its name counts for the shape.
+pub fn shape_of_params<P: Wire>(param: str) -> str {
+    let s = Shape.new()
+    if s.enter("params of a method") {
+        field_shape<P>(mut s, param)
+        close_shape(mut s)
+    }
+    s.text
+}
+
+pub fn shape_of<T: Wire>() -> str {
+    let s = Shape.new()
+    T.shape(mut s)
+    s.text
+}
+
+/// The first 8 bytes of a BLAKE3 hash over the full name and the shapes. `errors` is empty, or
+/// a line for each declared error.
+pub fn method_id(full: str, params: str, result: str, errors: str) -> Vec<u8> {
+    let text = "$full\nparams $params\nresult $result\n$errors"
+    let hash = std.hash.blake3(std.bytes.of_str(text))
+    [hash[i] for i: u64 in 0..8]
+}
+
+/// Over all method ids, sorted.
+pub fn fingerprint(ids: Vec<Vec<u8>>) -> Vec<u8> {
+    let sorted = ids.clone()
+    sorted.sort()
+    let all: Vec<u8> = []
+    for id in sorted { for b in id { all.push(b) } }
+    let hash = std.hash.blake3(all)
+    [hash[i] for i: u64 in 0..16]
+}
+
+pub fn pack_param<P: Wire>(p: P) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let b = open_object(mut out, P.bits())
+    P.put_field(p, mut out, mut b)
+    out
+}
+
+/// A value and nothing behind it.
+pub fn unpack<T: Wire>(move bytes: Vec<u8>) -> T fails { Malformed } {
+    let r = Reader.new(move bytes)
+    let v: T = T.get(mut r)?
+    if r.left() != 0 { fail Malformed { what: "bytes too many" } }
+    v
+}
+
+pub fn unpack_param<P: Wire>(move bytes: Vec<u8>) -> P fails { Malformed } {
+    let r = Reader.new(move bytes)
+    let b = enter_object(mut r, P.bits())?
+    let v: P = P.get_field(mut r, mut b)?
+    if r.left() != 0 { fail Malformed { what: "bytes too many" } }
+    v
+}
+
+pub fn pack<T: Wire>(x: T) -> Vec<u8> {
+    let out: Vec<u8> = []
+    T.put(x, mut out)
+    out
+}

@@ -1,0 +1,192 @@
+/// The domain `publish`: a line of books to make, and the workers that make them with hdocs.
+namespace publisher.publish
+
+priv const HDOCS_LIMIT_NS: u64 = 600_000_000_000
+/// The stream that tells open pages of a new version.
+pub const NEWS: str = "news"
+
+pub struct Line {
+    /// The last time of each book.
+    priv last: Map<str, Publication>,
+    priv waiting: Vec<str>,
+    priv running: Vec<str>,
+}
+
+pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [] } }
+
+priv fn now() -> rpcbin.Time needs { std.sys.Clock } { rpcbin.Time { secs: std.time.wall_ns() / 1_000_000_000 } }
+
+/// Once in the line is enough. One that is being made now is made again after it: its sources
+/// may have changed since it began.
+priv fn ask(line: view std.sync.Mutex<Line>, book: str) -> Publication needs { std.sys.Clock } {
+    let at = now()
+    line.with { mut l =>
+        if l.waiting.contains(book) && l.last.get_cloned(book) is .Some(p) { return p }
+        let p = Publication { book: book.clone(), state: .Queued, asked_at: at }
+        l.waiting.push(book.clone())
+        l.last.insert(book.clone(), p.clone())
+        p
+    }
+}
+
+priv fn unknown(book: str) -> rpcbin.Fault { rpcbin.declared(0, "there is no book `$book`", .None) }
+
+priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
+
+/// Asks for each published book whose sources are newer.
+pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> u32 needs { std.sys.Fs, std.sys.Clock } {
+    let n: u32 = 0
+    for b in publisher.catalog.all_books(p) { if b.stale { let _ = ask(line, b.id); n += 1 } }
+    n
+}
+
+pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
+    (std.num.parse_u64((std.sys.Fs.read_text("${p.data}/schedule") ?? "0").trim()) ?? 0).to_u32()
+}
+
+pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock } {
+    fn book_publish(book: str) -> Publication fails { rpcbin.Fault } {
+        let .Some(b) = publisher.catalog.find(p, book) else { fail unknown(book) }
+        ask(line, b.id)
+    }
+
+    fn book_unpublish(book: str) -> bool fails { rpcbin.Fault } {
+        // The sources may be gone already: then its page is still to be removed, by its id.
+        let id = match publisher.catalog.find(p, book) {
+            .Some(b) => b.id.clone(),
+            .None => if webrpc.clean_path(webrpc.encode_path(book)) is .Some(c) && c == book { book.clone() } else { fail unknown(book) },
+        }
+        line.with { mut l =>
+            l.waiting.retain { x => x != id }
+            let _ = l.last.remove(id)
+        }
+        let page = p.page_of(id)
+        try {
+            if !std.sys.Fs.exists(page)? { return false }
+            std.sys.Fs.remove(page)?
+            if std.sys.Fs.exists(p.stamp_of(id))? { std.sys.Fs.remove(p.stamp_of(id))? }
+        } catch { e => fail failed(e) }
+        true
+    }
+
+    fn publish_all() -> u32 fails { rpcbin.Fault } {
+        let n: u32 = 0
+        for b in publisher.catalog.all_books(p) { let _ = ask(line, b.id); n += 1 }
+        n
+    }
+
+    fn publish_refresh() -> u32 fails { rpcbin.Fault } { refresh(p, line) }
+
+    fn schedule_set(minutes: u32) -> u32 fails { rpcbin.Fault } {
+        try { std.sys.Fs.write_atomic("${p.data}/schedule", std.bytes.of_str("$minutes\n"))? } catch { e => fail failed(e) }
+        minutes
+    }
+
+    fn schedule_get() -> u32 fails { rpcbin.Fault } { publisher.publish.minutes(p) }
+
+    fn publication_get(book: str) -> Publication fails { rpcbin.Fault } {
+        let id = if publisher.catalog.find(p, book) is .Some(b) { b.id.clone() } else { fail unknown(book) }
+        let last = line.with { mut l => l.last.get_cloned(id) }
+        if last is .Some(x) { return x }
+        fail rpcbin.declared(0, "`$id` was not made since the start of this service", .None)
+    }
+
+    fn publication_list() -> std.Vec<Publication> fails { rpcbin.Fault } { line.with { mut l => l.last.values() } }
+}
+
+/// Takes the next book that is not being made by another worker.
+priv fn next(line: view std.sync.Mutex<Line>) -> Option<str> {
+    line.with { mut l =>
+        for i in 0..l.waiting.len() {
+            let id = l.waiting[i].clone()
+            if l.running.contains(id) { continue }
+            l.waiting.remove(i) ?? continue
+            l.running.push(id.clone())
+            if l.last.get_cloned(id) is .Some(p) { l.last.insert(id.clone(), Publication { state: .Running, ..p }) }
+            return .Some(id)
+        }
+        .None
+    }
+}
+
+/// One worker: makes books until it is told to stop.
+pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u64)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, rpcbin.Live, std.tasks.Tasks }
+{
+    while (try std.tasks.sleep(std.time.millis(50))) is .Ok(_) {
+        while next(line) is .Some(id) {
+            let out: Result<bool, str> = try { .Ok(make(p, id, "${p.data}/work/$me")?) } catch {
+                Failed { why } => .Err(why),
+                std.sys.IoError { kind, path } => .Err("$path: $kind"),
+            }
+            let at = now()
+            line.with { mut l =>
+                l.running.retain { x => x != id }
+                // Asked again meanwhile, or removed: then this is not its last word.
+                if !l.waiting.contains(id) && l.last.get_cloned(id) is .Some(x) {
+                    let error: Option<str> = if out is .Err(why) { .Some(why.clone()) } else { .None }
+                    let changed = out is .Ok(c) && c
+                    l.last.insert(id.clone(), Publication { state: if error is .Some(_) { .Failed } else { .Done }, ended_at: .Some(at), changed, error, ..x })
+                }
+            }
+            match out {
+                .Ok(changed) => if changed { webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html")) },
+                .Err(why) => std.sys.Stdio.eprintln("$id: $why"),
+            }
+            // Told to stop: the rest of the line is not made.
+            if (try std.tasks.sleep(std.time.millis(1))) is .Err(_) { return }
+        }
+    }
+}
+
+pub struct Failed { pub why: str }
+
+/// Makes the page of one book. True when it differs from the one that was there: only then it is
+/// replaced, so nobody loads the same page again.
+priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Failed, std.sys.IoError }
+{
+    // What changes from now on is not surely in it.
+    let began = std.time.wall_ns()
+    if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
+    std.sys.Fs.make_dir_all(work)?
+    let c = std.sys.command("hdocs")
+    // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
+    // links and headings in the repositories, which are not ours.
+    c.args = ["build", "${p.code}/$id", "--format", "ebook", "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
+    c.timeout_ns = HDOCS_LIMIT_NS
+    try { let _ = std.sys.Process.run(c)? } catch {
+        std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },
+        std.sys.IoError { kind, .. } => fail Failed { why: "hdocs does not start or takes too long: $kind" },
+    }
+    let made = "$work/book-ebook.html"
+    if !std.sys.Fs.exists(made)? { fail Failed { why: "hdocs made no $made" } }
+    let page = p.page_of(id)
+    let changed = !std.sys.Fs.exists(page)? || std.sys.Fs.read(page)? != std.sys.Fs.read(made)?
+    if changed {
+        std.sys.Fs.make_dir_all(std.path.parent(page) ?? p.data)?
+        std.sys.Fs.rename(made, page)?
+    }
+    let stamp = p.stamp_of(id)
+    std.sys.Fs.make_dir_all(std.path.parent(stamp) ?? p.data)?
+    std.sys.Fs.write_atomic(stamp, std.bytes.of_str("$began\n"))?
+    std.sys.Fs.remove_tree(work)?
+    changed
+}
+
+/// The end of a long complaint.
+priv fn tail(s: str) -> str {
+    let t = s.trim()
+    if t.len() <= 1500 { return t }
+    t[t.floor_char_boundary(t.len() - 1500)..t.len()].clone()
+}
+
+/// Refreshes every so many minutes, when that was asked. The first time is one period after the start.
+pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let last = std.sys.Clock.now() / 1_000_000_000
+    while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
+        let every = minutes(p).to_u64() * 60
+        let t = std.sys.Clock.now() / 1_000_000_000
+        if every > 0 && t >= last + every { last = t; let _ = refresh(p, line) }
+    }
+}

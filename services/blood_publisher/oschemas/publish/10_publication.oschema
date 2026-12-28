@@ -1,0 +1,18 @@
+# blood_publisher.publish — make and remove the HTML of books; the sources are never touched
+
+PublishState = "queued" | "running" | "done" | "failed"
+
+# The last time a book was made; forgotten at a restart.
+Publication = {
+  book:      str           # Book.id
+  state:     PublishState
+  asked_at:  otime
+  ended_at?: otime
+  changed:   bool          # done, and the HTML differs from before
+  error?:    str           # failed: what hdocs said
+}
+
+# -32000
+BookNotFound = {
+  message: str
+}

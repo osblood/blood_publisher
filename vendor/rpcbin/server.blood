@@ -1,0 +1,402 @@
+/// The socket of a service: any number of methods, 1024 connections, 512 live streams.
+///
+/// One loop watches all connections that say nothing. A connection with a message goes to a
+/// worker, which reads it, answers it, and gives the connection back. So an open connection
+/// costs no thread, and a handler may take its time.
+namespace rpcbin
+
+/// An answer about a session is never used longer than this.
+priv const KEEP_SECS: u64 = 30
+priv const MAX_KNOWN: u64 = 10000
+priv const SECOND: u64 = 1000000000
+/// A connection that says nothing, or does not go on with what it says.
+priv const IDLE_SECS: u64 = 60
+priv const STALL_MS: u64 = 60000
+/// Streams are written by their own workers: a slow reader never holds a call.
+priv const PUSHERS: u64 = 8
+
+/// Read the paths in `main`: Blood does not let a task read the environment.
+pub struct Server {
+    pub path: str,
+    pub router: Peer,
+    /// The name it runs under: it is part of every method id.
+    pub service: str,
+    pub version: str,
+    pub commit: Vec<u8> = [],
+    pub methods: Vec<Method>,
+    /// Filled in by [[serve]]: INFO is asked often, and the answer to it never changes.
+    pub mark: Vec<u8> = [],
+    /// Calls that run at the same time.
+    pub workers: u64 = 32,
+    pub connections: u64 = 1024,
+}
+
+priv struct Known { priv until: u64, priv who: SessionInfo }
+
+/// What a program gives the server: the answer to method `index` of its list. It provides the
+/// layers of its domains here, so what lasts one call, such as [[Caller]], is there too.
+pub service Handler {
+    fn run(index: u64, who: SessionInfo, params: Vec<u8>) -> Vec<u8> fails { Fault, Malformed }
+    /// The topic of stream method `index`.
+    fn follow(index: u64, who: SessionInfo, query: Query) -> Follow fails { Fault, Malformed }
+}
+
+/// Who is behind the call that runs now. A layer that needs it can ask.
+pub shareable service Caller { fn who() -> SessionInfo }
+
+pub layer Caller.Is(who: SessionInfo): Caller { fn who() -> SessionInfo { who.clone() } }
+
+pub fn SessionInfo.require_admin(who: SessionInfo) fails { Fault } {
+    if !who.box && !who.admin { fail Fault { status: 4, code: -32054, text: "only for an admin" } }
+}
+
+/// `@auth(..)` of the schema: `public`, `trusted` (this Hero only), or claims, which an admin has.
+priv fn may(m: Method, who: SessionInfo) fails { Fault } {
+    match m.auth {
+        "" | "public" => (),
+        "trusted" => if !who.box { fail Fault { status: 4, code: -32054, text: "${m.full} is only for this Hero itself" } },
+        _ => who.require_admin()?,
+    }
+}
+
+priv fn reply(status: u8, result: Vec<u8>) -> Vec<u8> {
+    let m: Vec<u8> = [KIND_REPLY, status]
+    for b in result { m.push(b) }
+    m
+}
+
+priv fn refuse(f: Fault) -> Vec<u8> {
+    reply(f.status, pack(ErrorBody { code: f.code, text: f.text.clone(), data: f.data.clone() }))
+}
+
+priv fn nobody() -> SessionInfo { SessionInfo { rpc_session: Bin { bytes: no_session() }, anonymous: true, ends_at: Time { secs: 0 } } }
+
+/// Who is behind this session. No answer is a no: nothing is guessed.
+priv fn who_is(router: Peer, session: Vec<u8>, known: std.sync.Mutex<Map<Vec<u8>, Known>>) -> SessionInfo
+    needs { std.sys.Net, std.sys.Clock } fails { Fault }
+{
+    if session == no_session() {
+        fail Fault { status: 3, code: -32053, text: "a call needs a session: open one at the router" }
+    }
+    let now = std.sys.Clock.now() / SECOND
+    let kept = known.with { mut m => match m.get_view(session) {
+        .Some(k) => if k.until > now { Option.Some(k.who.clone()) } else { Option.None },
+        .None => Option.None,
+    } }
+    if kept is .Some(who) { return who }
+    let who = provide { Sessions.Remote(router) } {
+        try { Sessions.session_get(Bin { bytes: session.clone() })? } catch {
+            Fault { text, .. } => fail Fault { status: 3, code: -32053, text: "nobody can say who this is: $text" },
+        }
+    }
+    known.with { mut m =>
+        if m.len() >= MAX_KNOWN { m.clear() }
+        m.insert(session.clone(), Known { until: now + KEEP_SECS, who: who.clone() })
+    }
+    who
+}
+
+/// A connection with a message to read.
+@derive(Copy)
+priv struct Turn { priv conn: u64, priv raw: i32 }
+
+/// What a worker did with it. The loop alone closes connections, so a number is never used twice.
+@derive(Copy)
+priv enum Done { Idle { conn: u64 }, Stream { conn: u64, sub: u64 }, Over { conn: u64 } }
+
+/// What the tasks of a server share.
+priv shareable service Desk {
+    fn turn() -> Turn fails { std.sync.ChannelClosed }
+    fn give(t: Turn)
+    fn who(session: Vec<u8>) -> SessionInfo fails { Fault }
+    /// Tells the loop what became of a connection.
+    fn back(what: Done)
+    fn done() -> Option<Done>
+}
+
+priv layer Desk.On(
+    router: Peer, known: std.sync.Mutex<Map<Vec<u8>, Known>>, turns: std.sync.Channel<Turn>,
+    finished: std.sync.Channel<Done>, waker: std.sys.Waker,
+): Desk needs { std.sys.Net, std.sys.Clock } {
+    fn turn() -> Turn fails { std.sync.ChannelClosed } { turns.recv()? }
+    fn give(t: Turn) { let _ = turns.try_send(t) }
+    fn who(session: Vec<u8>) -> SessionInfo fails { Fault } { who_is(router, session, known)? }
+    fn back(what: Done) {
+        let _ = finished.try_send(what)
+        waker.wake()
+    }
+    fn done() -> Option<Done> { if finished.try_recv() is .Ok(d) { .Some(d) } else { .None } }
+}
+
+priv enum Answer { Say { message: Vec<u8> }, Open { message: Vec<u8>, sub: u64 } }
+
+/// The answer to one message.
+priv fn answer(s: Server, t: Turn, m: Vec<u8>) -> Answer
+    needs { Handler, Desk, Streams } fails { Malformed }
+{
+    let r = Reader.new(m.clone())
+    let kind = r.byte()?
+    if kind == KIND_INFO {
+        if r.left() != 0 { fail Malformed { what: "bytes too many" } }
+        let info = ServiceInfo {
+            name: s.service.clone(), version: s.version.clone(), commit: Bin { bytes: s.commit.clone() },
+            methods: Bin { bytes: s.mark.clone() }, ready: true, problem: "",
+        }
+        return .Say { message: reply(0, pack(info)) }
+    }
+    if kind != KIND_CALL && kind != KIND_STREAM_OPEN { fail Malformed { what: "another kind of message" } }
+    let session = r.take(16)?
+    let id = r.take(8)?
+    let _seq = r.varint()?
+    let opening: Option<Opening> = if kind == KIND_STREAM_OPEN { .Some(read_opening(mut r)?) } else { .None }
+    let params = r.take(r.left())?
+    try {
+        // First the method, then who asks, then the params: a stranger learns nothing.
+        for i in 0..s.methods.len() {
+            let method = s.methods[i]
+            if method.id != id { continue }
+            let who = if method.auth == "public" && session == no_session() { nobody() } else { Desk.who(session)? }
+            if opening is .Some(o) {
+                if !method.stream { fail Fault { status: 14, code: -32601, text: "${method.full} has no live stream" } }
+                may(method, who)?
+                let follow = Handler.follow(i, who, o.query)?
+                let .Some(sub) = Streams.follow(follow.topic, o.after, t.raw, t.conn) else {
+                    fail Fault { status: 7, code: -32057, text: "this service has $MAX_STREAMS streams open already" }
+                }
+                return .Open { message: reply(0, []), sub }
+            }
+            may(method, who)?
+            if method.stream { fail Fault { status: 14, code: -32601, text: "${method.full} is a live stream: open it" } }
+            let result = Handler.run(i, who, params)?
+            if result.len() > MAX_ANSWER { fail Fault { status: 1, code: -32603, text: "the answer is larger than an answer may be" } }
+            return .Say { message: reply(0, result) }
+        }
+        fail Fault { status: 14, code: -32601, text: "${s.service} has no method with this id" }
+    } catch {
+        Fault { status, code, text, data } => .Say { message: refuse(Fault { status, code, text, data }) },
+        Malformed { what } => .Say { message: refuse(Fault { status: 6, code: -32602, text: what }) },
+    }
+}
+
+/// One message of one connection.
+priv fn turn(s: Server, t: Turn) needs { Handler, Desk, Streams, std.sys.Net, std.tasks.Tasks } {
+    // Only lent: the loop closes it.
+    let fd = std.os.from_raw(t.raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    let next: Done = try {
+        let .Some(m) = read_message_within(fd, MAX_CALL + 64, STALL_MS)? else { return Desk.back(.Over { conn: t.conn }) }
+        match answer(s, t, m)? {
+            .Say { message } => { send_message_within(fd, message, STALL_MS)?; Done.Idle { conn: t.conn } },
+            .Open { message, sub } => {
+                try { send_message_within(fd, message, STALL_MS)? } catch { _ => { let _ = Streams.leave(sub) } }
+                // It was held until the answer was out: now what came in between can go.
+                Streams.wake(sub)
+                Done.Stream { conn: t.conn, sub }
+            },
+        }
+    } catch { _ => Done.Over { conn: t.conn } }
+    Desk.back(next)
+}
+
+priv fn work(s: Server) needs { Handler, Desk, Streams, std.sys.Net, std.tasks.Tasks } {
+    while true {
+        let t = Desk.turn() catch { _ => return }
+        turn(s, t)
+    }
+}
+
+/// Sends what the streams have to say.
+priv fn push() needs { Desk, Streams, std.sys.Net, std.tasks.Tasks } {
+    while true {
+        let id = Streams.next() catch { _ => return }
+        while true {
+            match Streams.batch(id) {
+                .Wait => break,
+                .Gone { conn } => { Desk.back(.Over { conn }); break },
+                .Send { raw, message, last } => {
+                    let fd = std.os.from_raw(raw)
+                    let sent = try { send_message_within(fd, message, STALL_MS)?; true } catch { _ => false }
+                    let _ = std.os.into_raw(move fd)
+                    if last || !sent { Desk.back(.Over { conn: Streams.end(id) }); break }
+                },
+            }
+        }
+    }
+}
+
+priv struct Conn { priv raw: i32, priv since: u64, priv sub: u64, priv watched: bool }
+
+priv const LISTENER: u64 = 1
+
+priv fn watch(mut p: std.sys.Poller, id: u64, raw: i32) needs { std.sys.Poll } fails { std.sys.IoError } {
+    std.sys.Poll.register(mut p, raw, std.sys.Token { raw: id }, std.sys.Interest.of(.Readable))?
+}
+
+/// The loop: who has something to say, who is done, and who said nothing for too long.
+priv fn tend(s: Server, mut p: std.sys.Poller, listener: std.os.Fd, token: std.tasks.CancelToken)
+    needs { Desk, Streams, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    let conns: Map<u64, Conn> = Map.new()
+    defer { for (_, c) in conns.entries() { std.sys.Net.close_quiet(std.os.from_raw(c.raw)) } }
+    let last = LISTENER
+    let swept = std.sys.Clock.now() / SECOND
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(512)
+    watch(mut p, LISTENER, listener.borrow().raw_fd())?
+    while !token.is_cancelled() {
+        let _ = std.sys.Poll.wait(mut p, mut events, .Some(SECOND))?
+        let now = std.sys.Clock.now() / SECOND
+        while Desk.done() is .Some(what) {
+            match what {
+                .Idle { conn } => if conns.remove(conn) is .Some(c) {
+                    watch(mut p, conn, c.raw)?
+                    let _ = conns.insert(conn, Conn { since: now, watched: true, ..c })
+                },
+                // Its caller says nothing any more: if it can be read, it left.
+                .Stream { conn, sub } => if conns.remove(conn) is .Some(c) {
+                    watch(mut p, conn, c.raw)?
+                    let _ = conns.insert(conn, Conn { sub, watched: true, ..c })
+                },
+                .Over { conn } => if conns.remove(conn) is .Some(c) { drop_conn(mut p, c) },
+            }
+        }
+        for e in events {
+            let id = e.token.raw
+            if id == LISTENER {
+                let fd = std.sys.Net.accept(listener) catch { _ => continue }
+                // One too many: closed at once, so its caller knows.
+                if conns.len() >= s.connections { std.sys.Net.close_quiet(move fd); continue }
+                last += 1
+                let raw = std.os.into_raw(move fd)
+                watch(mut p, last, raw)?
+                let _ = conns.insert(last, Conn { raw, since: now, sub: 0, watched: true })
+                continue
+            }
+            let .Some(c) = conns.remove(id) else { continue }
+            if !c.watched { let _ = conns.insert(id, c); continue }
+            std.sys.Poll.deregister(mut p, c.raw)?
+            c.watched = false
+            if c.sub == 0 { Desk.give(Turn { conn: id, raw: c.raw }) } else if Streams.leave(c.sub) {
+                std.sys.Net.close_quiet(std.os.from_raw(c.raw))
+                continue
+            }
+            let _ = conns.insert(id, c)
+        }
+        if now >= swept + 5 {
+            swept = now
+            let old = [k for k in conns.keys_view() if conns.get_view(k) is .Some(c) && c.watched && c.sub == 0 && now >= c.since + IDLE_SECS]
+            for k in old { if conns.remove(k) is .Some(c) { drop_conn(mut p, c) } }
+        }
+    }
+}
+
+priv fn drop_conn(mut p: std.sys.Poller, c: Conn) needs { std.sys.Net, std.sys.Poll } {
+    if c.watched { std.sys.Poll.deregister(mut p, c.raw) ?? () }
+    std.sys.Net.close_quiet(std.os.from_raw(c.raw))
+}
+
+/// Takes SIGTERM and SIGINT for [[serve_until_told]]. **Before any `fork`**: a task that was there
+/// already does not know of it, and the signal ends the program at once.
+pub fn stop_signals() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int])?
+}
+
+/// Serves until SIGTERM or SIGINT, and then removes the socket. The exit code of the program.
+pub fn serve_until_told(s: Server, bus: Bus, watch: std.sys.SignalWatcher) -> u8
+    needs { Handler, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+{
+    // The parts of `bus`: a task cannot take what must be closed.
+    until_told(s, bus.state, bus.due, watch)
+}
+
+priv fn until_told(s: Server, state: std.sync.Mutex<BusState>, due: std.sync.Channel<u64>, watch: std.sys.SignalWatcher) -> u8
+    needs { Handler, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+{
+    let over = std.sync.Atomic.new(false)
+    scope {
+        let running = fork {
+            try { serve_parts(s, state, due)? } catch { e => std.sys.Stdio.eprintln("cannot serve ${s.path}: ${e.kind}") }
+            over.store(true, .Release)
+        }
+        let code: u8 = 0
+        while true {
+            // A server that could not start must not wait for a signal.
+            if over.load(.Acquire) { code = 1; break }
+            let told: bool = try { std.sys.Signals.wait(watch, .Some(200000000))? is .Some(_) } catch { _ => true }
+            if told { break }
+        }
+        std.tasks.Task.cancel(move running)
+        code
+    }
+}
+
+/// Serves until the scope it runs in is cancelled. Publish on `bus` with [[Live.On]].
+pub fn serve(s: Server, bus: Bus)
+    needs { Handler, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    serve_parts(s, bus.state, bus.due)?
+}
+
+/// A task cannot be lent the bus itself.
+priv fn serve_parts(s: Server, state: std.sync.Mutex<BusState>, due: std.sync.Channel<u64>)
+    needs { Handler, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    let path = s.path.clone()
+    std.sys.Fs.make_dir_all(path[0..path.len() - "/rpc_bin.sock".len()])?
+    // A server that was killed leaves its socket. Only one that nobody answers on is removed.
+    if std.sys.Fs.exists(path)? {
+        try { std.sys.Net.close_quiet(provide { std.sys.Unix.Live } { std.sys.Unix.connect(path)? }) } catch {
+            _ => std.sys.Fs.remove(path)?,
+        }
+    }
+    let listener = provide { std.sys.Unix.Live } { std.sys.Unix.listen_with_mode(path, 1024, 0o660)? }
+    defer {
+        std.sys.Net.close_quiet(move listener)
+        try { std.sys.Fs.remove(path)? } catch { _ => () }
+    }
+    let p = std.sys.Poll.open()?
+    defer { std.sys.Poll.close(mut p) ?? () }
+    let waker = p.waker(std.sys.WAKE_TOKEN)?
+    defer std.sys.Waker.release(move waker)
+    let known: std.sync.Mutex<Map<Vec<u8>, Known>> = std.sync.Mutex.new(Map.new())
+    defer { let _ = std.sync.Mutex.into_inner(move known) }
+    let turns = std.sync.Channel.unbounded<Turn>()
+    defer std.sync.Channel.release(move turns)
+    let finished = std.sync.Channel.unbounded<Done>()
+    defer std.sync.Channel.release(move finished)
+    let s = Server { mark: fingerprint([x.id.clone() for x in s.methods]), ..s.clone() }
+    run(s, mut p, listener, known, turns, finished, waker, state, due)?
+}
+
+/// A layer can only lend what came in as a param.
+priv fn run(
+    s: Server, mut p: std.sys.Poller, listener: std.os.Fd, known: view std.sync.Mutex<Map<Vec<u8>, Known>>, turns: std.sync.Channel<Turn>,
+    finished: std.sync.Channel<Done>, waker: std.sys.Waker, state: view std.sync.Mutex<BusState>, due: std.sync.Channel<u64>,
+)
+    needs { Handler, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    provide { Desk.On(s.router, known, turns, finished, waker), Streams.On(state, due) } {
+        crew(s, mut p, listener)?
+    }
+}
+
+priv fn crew(s: Server, mut p: std.sys.Poller, listener: std.os.Fd)
+    needs { Handler, Desk, Streams, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    let ended: Option<std.sys.IoError> = scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..s.workers { tasks.push_linear(fork { work(s) }) }
+        for _ in 0..PUSHERS { tasks.push_linear(fork { push() }) }
+        let why = tend_to_end(s, mut p, listener, std.tasks.scope_token())
+        std.tasks.scope_token().cancel()
+        for t in move tasks { std.tasks.Task.join_ok(move t) }
+        why
+    }
+    if ended is .Some(e) { fail e }
+}
+
+/// [[tend]], and why it ended: the workers must be stopped first.
+priv fn tend_to_end(s: Server, mut p: std.sys.Poller, listener: std.os.Fd, token: std.tasks.CancelToken) -> Option<std.sys.IoError>
+    needs { Desk, Streams, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks }
+{
+    try { tend(s, mut p, listener, token)?; .None } catch { e => .Some(e) }
+}

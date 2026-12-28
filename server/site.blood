@@ -1,0 +1,58 @@
+/// The web site: an index of all books, their pages, and the stream that says one is new.
+namespace publisher
+
+/// Pages look for this one: with it they ask for a newer version of themselves.
+priv const MARK: str = "x-hero-publisher"
+
+/// Who may read, beside this Hero and its admins: those with a login, or everybody. Without logins
+/// that is nobody, also not through a door of a proxy: such a visitor can be anyone.
+pub enum Readers { Open, Logins(Vec<webrpc.Login>) }
+
+/// The setting: `open`, or `user:password` words. A word that is neither gives nobody a way in.
+pub fn readers(said: str) -> Readers {
+    if said.trim() == "open" { return .Open }
+    let out: Vec<webrpc.Login> = []
+    for w in said.trim().split(" ") {
+        let i = w.find(":") ?? 0
+        if i > 0 { out.push(webrpc.Login { user: w[0..i].clone(), password: w[i + 1..w.len()].clone() }) }
+    }
+    .Logins(out)
+}
+
+priv fn refusal(ask: webrpc.Ask, readers: Readers, who: rpcbin.SessionInfo) -> Option<webrpc.Reply> {
+    let .Logins(logins) = readers else { return .None }
+    // Through a door the caller is the proxy, whoever the visitor is.
+    if (who.box || who.admin) && !webrpc.through_a_door(ask) { return .None }
+    if webrpc.has_login(ask, logins) { return .None }
+    .Some(if logins.len() > 0 { webrpc.ask_login("Books") } else { webrpc.text(403, "Nobody has a login here yet: see the setting BLOOD_PUBLISHER_LOGINS") })
+}
+
+pub layer Site.Books(p: publisher.catalog.Places, readers: Readers): webrpc.Site needs { std.sys.Fs, rpcbin.Caller } {
+    fn answer(ask: webrpc.Ask) -> webrpc.Reply fails { rpcbin.Fault } {
+        if refusal(ask, readers, rpcbin.Caller.who()) is .Some(no) { return no }
+        if ask.path == "/_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.NEWS) } else { webrpc.read_only() } }
+        if ask.path == "/" && (ask.method == "GET" || ask.method == "HEAD") { return index(publisher.catalog.all_books(p)) }
+        webrpc.files([webrpc.Mount { at: "/", folder: p.site(), listing: true, headers: [webrpc.header(MARK, "1"), webrpc.header("x-content-type-options", "nosniff")] }], ask)
+    }
+}
+
+/// All books by repository; one that is not published has no link.
+priv fn index(books: Vec<publisher.books.Book>) -> webrpc.Reply {
+    let out = ""
+    let repo = ""
+    for b in books {
+        if b.repo != repo {
+            if repo != "" { out.push("</ul>\n") }
+            repo = b.repo.clone()
+            out.push("<h2>${webrpc.escape(repo)}</h2><ul>\n")
+        }
+        let title = webrpc.escape(b.title)
+        out.push(if b.url is .Some(u) {
+            "<li><a href=\".${webrpc.escape(u)}\">$title</a><small>${if b.stale { "older than its sources" } else { "" }}</small></li>\n"
+        } else { "<li>$title<small>not published</small></li>\n" })
+    }
+    if repo != "" { out.push("</ul>") } else { out = "<p>There are no books in the code folder.</p>" }
+    let r = webrpc.html(webrpc.page("Books", out))
+    r.headers.push(webrpc.header("cache-control", "no-cache"))
+    r
+}

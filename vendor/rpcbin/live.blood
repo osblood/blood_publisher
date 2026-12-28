@@ -1,0 +1,368 @@
+/// Live streams (spec page 11): a service publishes on a topic, and each caller follows one.
+///
+/// A handler never sees a connection. It says which topic the caller may follow; whoever has news
+/// publishes it there. Numbers, the last 256 events, `lagged` and slow readers are done here.
+namespace rpcbin
+
+/// The event that says some were missed. No schema declares it.
+pub const LAGGED: str = "lagged"
+/// How many events of a topic can still be asked for after a break.
+priv const KEPT: u64 = 256
+priv const MOST_EVENTS: u64 = 1000
+priv const MOST_BYTES: u64 = 1048576
+/// What is kept of one topic and of all together, in bytes of JSON. The last event always is.
+priv const TOPIC_BYTES: u64 = 1048576
+priv const ALL_BYTES: u64 = 33554432
+/// Topics nobody follows are forgotten above this.
+priv const MOST_TOPICS: u64 = 1000
+/// A topic that is done can be read for this long by who comes back, and this many of them.
+priv const DONE_SECS: u64 = 60
+priv const DONE_TOPICS: u64 = 256
+pub const MAX_STREAMS: u64 = 512
+
+/// What a stream method answers: the topic its caller follows. The schema says the method has no
+/// result, and nothing of this travels.
+pub struct Follow { pub topic: str }
+
+impl Wire for Follow {
+    fn put(x: Self, mut out: Vec<u8>) { () }
+    fn get(mut r: Reader) -> Self fails { Malformed } { fail Malformed { what: "a live stream is opened with rpcbin.listen, not called" } }
+    fn shape(mut s: Shape) { s.text.push("unit") }
+}
+
+/// One event: its data is JSON text.
+pub struct Event { pub id: str, pub name: str, pub json: str }
+
+/// One life of a topic. After its end the same name starts another one, with other numbers.
+priv struct Topic {
+    priv name: str, priv start: str, priv next: u64, priv kept: Vec<Event>, priv bytes: u64, priv subs: Vec<u64>,
+    priv used: u64, priv over: bool,
+}
+
+priv struct Sub { priv life: u64, priv next: u64, priv raw: i32, priv conn: u64, priv busy: bool, priv gone: bool }
+
+pub struct BusState {
+    /// The life of each topic that is not done.
+    priv names: Map<str, u64>, priv lives: Map<u64, Topic>,
+    /// The lives that are done, the oldest first.
+    priv done: Vec<u64>,
+    priv subs: Map<u64, Sub>, priv last: u64, priv born: u64, priv bytes: u64,
+}
+
+/// All topics of a process, and who follows them.
+pub linear struct Bus {
+    pub state: std.sync.Mutex<BusState>,
+    /// Streams that have something to send.
+    pub due: std.sync.Channel<u64>,
+}
+
+pub fn Bus.new() -> Bus needs { std.sys.Clock } {
+    let state = BusState { names: Map.new(), lives: Map.new(), done: [], subs: Map.new(), last: 0, born: std.sys.Clock.now() / 1000000, bytes: 0 }
+    Bus { state: std.sync.Mutex.new(state), due: std.sync.Channel.unbounded<u64>() }
+}
+
+pub fn Bus.close(move b: Bus) {
+    let Bus { state, due } = move b
+    let _ = std.sync.Mutex.into_inner(move state)
+    std.sync.Channel.release(move due)
+}
+
+/// What a layer needs to publish. Give it with `Live.On(bus.state, bus.due)`: a layer can hold a
+/// lock and a channel, but not a struct of them.
+pub shareable service Live {
+    /// `json` is the data of the event.
+    fn publish(topic: str, name: str, json: str)
+    /// The last event of a topic: who follows it gets it, and then the stream ends.
+    fn finish(topic: str, name: str, json: str)
+}
+
+pub layer Live.On(state: std.sync.Mutex<BusState>, due: std.sync.Channel<u64>): Live needs { std.sys.Clock } {
+    fn publish(topic: str, name: str, json: str) { add_event(state, due, topic, name, json, false, seconds()) }
+    fn finish(topic: str, name: str, json: str) { add_event(state, due, topic, name, json, true, seconds()) }
+}
+
+/// What the server does with streams.
+pub shareable service Streams {
+    /// Follows `topic` from now, or from the event after `after`. `.None`: there are too many.
+    fn follow(topic: str, after: str, raw: i32, conn: u64) -> Option<u64>
+    fn batch(id: u64) -> Batch
+    fn leave(id: u64) -> bool
+    fn end(id: u64) -> u64
+    /// Says that stream `id` has something to send.
+    fn wake(id: u64)
+    fn next() -> u64 fails { std.sync.ChannelClosed }
+}
+
+pub layer Streams.On(state: std.sync.Mutex<BusState>, due: std.sync.Channel<u64>): Streams needs { std.sys.Clock } {
+    fn follow(topic: str, after: str, raw: i32, conn: u64) -> Option<u64> { do_follow(state, topic, after, raw, conn, seconds()) }
+    fn batch(id: u64) -> Batch { do_batch(state, id) }
+    fn leave(id: u64) -> bool { do_leave(state, id) }
+    fn end(id: u64) -> u64 { do_end(state, id) }
+    fn wake(id: u64) { let _ = due.try_send(id) }
+    fn next() -> u64 fails { std.sync.ChannelClosed } { due.recv()? }
+}
+
+priv fn seconds() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1000000000 }
+
+/// The life of `topic` that is not done; it starts when there is none.
+priv fn BusState.life_of(mut s: BusState, topic: str, now: u64) -> u64 {
+    if s.names.get_view(topic) is .Some(life) { return life.to_owned() }
+    if s.names.len() >= MOST_TOPICS {
+        let unused = [k.clone() for (k, v) in s.names.entries() if s.lives.get_view(v) is .Some(t) && t.subs.len() == 0]
+        for k in unused { if s.names.remove(k) is .Some(life) { s.forget(life) } }
+    }
+    s.last += 1
+    let life = s.last
+    // The start in it tells a number of an earlier life, or of before a restart, from one of now.
+    let t = Topic { name: topic.clone(), start: "${s.born}-$life", next: 1, kept: [], bytes: 0, subs: [], used: now, over: false }
+    let _ = s.lives.insert(life, t)
+    let _ = s.names.insert(topic.clone(), life)
+    life
+}
+
+priv fn BusState.forget(mut s: BusState, life: u64) {
+    if s.lives.remove(life) is .Some(t) { s.bytes -= t.bytes }
+}
+
+/// Forgets what was done too long ago. One that still sends its end stays until that is out.
+priv fn BusState.tidy(mut s: BusState, now: u64) {
+    let left: Vec<u64> = []
+    let many = s.done.len()
+    for i in 0..many {
+        let life = s.done[i]
+        let .Some(t) = s.lives.get_view(life) else { continue }
+        let old = now >= t.used + DONE_SECS || many - i > DONE_TOPICS
+        if old && t.subs.len() == 0 { s.forget(life) } else { left.push(life) }
+    }
+    s.done = left
+}
+
+/// Above the most for all topics, those that were quiet for longest lose what they kept.
+priv fn BusState.make_room(mut s: BusState) {
+    let quiet = [(t.used, life) for (life, t) in s.lives.entries()]
+    quiet.sort()
+    for (_, life) in quiet {
+        if s.bytes <= ALL_BYTES / 2 { return }
+        if s.lives.remove(life) is .Some(t) {
+            s.bytes -= t.bytes
+            t.bytes = 0
+            t.kept = []
+            let _ = s.lives.insert(life, t)
+        }
+    }
+}
+
+priv fn add_event(state: std.sync.Mutex<BusState>, waiting: std.sync.Channel<u64>, topic: str, name: str, json: str, last: bool, now: u64) {
+    let wake: Vec<u64> = state.with { mut s =>
+        let life = s.life_of(topic, now)
+        let .Some(t) = s.lives.remove(life) else { return [] }
+        let before = t.bytes
+        t.kept.push(Event { id: "${t.start}.${t.next}", name: name.clone(), json: json.clone() })
+        t.next += 1
+        t.used = now
+        t.bytes += json.len()
+        while t.kept.len() > KEPT || (t.bytes > TOPIC_BYTES && t.kept.len() > 1) {
+            let old = t.kept.remove(0) catch { _ => break }
+            t.bytes -= old.json.len()
+        }
+        s.bytes = s.bytes + t.bytes - before
+        if last {
+            t.over = true
+            let _ = s.names.remove(topic)
+            s.done.push(life)
+        }
+        let due: Vec<u64> = []
+        for id in t.subs {
+            if s.subs.remove(id) is .Some(sub) {
+                if !sub.busy { due.push(id) }
+                sub.busy = true
+                let _ = s.subs.insert(id, sub)
+            }
+        }
+        let _ = s.lives.insert(life, t)
+        if last { s.tidy(now) }
+        if s.bytes > ALL_BYTES { s.make_room() }
+        due
+    }
+    for id in wake { let _ = waiting.try_send(id) }
+}
+
+/// The life in which the event `after` was: the one of now, or one that ended a moment ago.
+priv fn BusState.life_with(mut s: BusState, topic: str, after: str, now: u64) -> u64 {
+    if after.len() > 0 && !s.names.contains(topic) {
+        s.tidy(now)
+        for i in 0..s.done.len() {
+            let life = s.done[s.done.len() - 1 - i]
+            if s.lives.get_view(life) is .Some(t) && t.name == topic && now < t.used + DONE_SECS && after.starts_with("${t.start}.") { return life }
+        }
+    }
+    s.life_of(topic, now)
+}
+
+priv fn do_follow(state: std.sync.Mutex<BusState>, topic: str, after: str, raw: i32, conn: u64, now: u64) -> Option<u64> {
+    state.with { mut s =>
+        if s.subs.len() >= MAX_STREAMS { Option.None } else {
+            let life = s.life_with(topic, after, now)
+            let .Some(t) = s.lives.remove(life) else { return Option.None }
+            let next = t.next
+            if after.len() > 0 {
+                let start = "${t.start}."
+                // 0: of another life, so how many it missed is not known.
+                let had: u64 = if after.starts_with(start) { std.text.parse_u64(after[start.len()..after.len()]) ?? 0 } else { 0 }
+                next = if had > 0 && had < t.next { had + 1 } else { 0 }
+            }
+            s.last += 1
+            let id = s.last
+            t.subs.push(id)
+            // Busy until the answer is sent, so no event comes before it.
+            let _ = s.subs.insert(id, Sub { life, next, raw, conn, busy: true, gone: false })
+            let _ = s.lives.insert(life, t)
+            Option.Some(id)
+        }
+    }
+}
+
+pub enum Batch { Send { raw: i32, message: Vec<u8>, last: bool }, Wait, Gone { conn: u64 } }
+
+/// What stream `id` must send now. `Wait`: nothing, and it is not busy any more.
+priv fn do_batch(state: std.sync.Mutex<BusState>, id: u64) -> Batch {
+    state.with { mut s =>
+        let .Some(sub) = s.subs.remove(id) else { return Batch.Wait }
+        if sub.gone {
+            let conn = sub.conn
+            s.drop_sub(id, sub.life)
+            return Batch.Gone { conn }
+        }
+        let out: Vec<Event> = []
+        let last = false
+        if s.lives.get_view(sub.life) is .Some(t) {
+            let first = t.next - t.kept.len()
+            if sub.next < first {
+                // 0 is an id nobody knows: how many were missed is not known then.
+                let dropped = if sub.next == 0 { 0 } else { first - sub.next }
+                out.push(Event { id: "", name: LAGGED, json: "{\"dropped\":$dropped}" })
+                sub.next = first
+            }
+            let size: u64 = 0
+            while sub.next < t.next && out.len() < MOST_EVENTS && size < MOST_BYTES {
+                let e = t.kept[sub.next - first].clone()
+                size += e.json.len()
+                out.push(e)
+                sub.next += 1
+            }
+            last = t.over && sub.next == t.next
+        }
+        if out.len() == 0 && !last {
+            sub.busy = false
+            let _ = s.subs.insert(id, sub)
+            return Batch.Wait
+        }
+        let raw = sub.raw
+        let _ = s.subs.insert(id, sub)
+        Batch.Send { raw, message: events_message(out, last), last }
+    }
+}
+
+priv fn BusState.drop_sub(mut s: BusState, id: u64, life: u64) {
+    if s.lives.remove(life) is .Some(t) {
+        t.subs = [x for x in t.subs if x != id]
+        let _ = s.lives.insert(life, t)
+    }
+}
+
+/// The caller of stream `id` left, or it ended. Whether its connection can be closed now; if not,
+/// whoever is sending says so later.
+priv fn do_leave(state: std.sync.Mutex<BusState>, id: u64) -> bool {
+    state.with { mut s =>
+        let .Some(sub) = s.subs.remove(id) else { return true }
+        if sub.busy {
+            sub.gone = true
+            let _ = s.subs.insert(id, sub)
+            return false
+        }
+        s.drop_sub(id, sub.life)
+        true
+    }
+}
+
+priv fn do_end(state: std.sync.Mutex<BusState>, id: u64) -> u64 {
+    state.with { mut s =>
+        let .Some(sub) = s.subs.remove(id) else { return 0 }
+        s.drop_sub(id, sub.life)
+        sub.conn
+    }
+}
+
+priv fn events_message(events: Vec<Event>, last: bool) -> Vec<u8> {
+    let m: Vec<u8> = [KIND_EVENTS, if last { 13 } else { 0 }]
+    put_varint(mut m, events.len())
+    for e in events {
+        // 0: an event with only a name. No schema gives an event a type yet.
+        put_varint(mut m, 0)
+        put_text(mut m, e.id)
+        put_text(mut m, e.name)
+        put_text(mut m, e.json)
+    }
+    m
+}
+
+/// What STREAM_OPEN asks, after the session, the method and the number.
+priv struct Opening { priv after: str, priv query: Query }
+
+priv fn read_opening(mut r: Reader) -> Opening fails { Malformed } {
+    let after: str = Wire.get(mut r)?
+    let n = r.varint()?
+    if n > 64 { fail Malformed { what: "too many names to narrow by" } }
+    let pairs: Vec<(str, str)> = []
+    for _ in 0..n { pairs.push(Wire.get(mut r)?) }
+    if r.left() != 0 { fail Malformed { what: "bytes too many" } }
+    Opening { after, query: Query { pairs } }
+}
+
+/// The side of the caller: a stream on a connection of its own. Close it to stop.
+pub linear struct Listening { priv fd: std.os.Fd, priv path: str, priv waiting: Vec<Event>, priv ended: bool }
+
+/// Opens the stream `id`, narrowed to `query`. `after` is the id of the last event it had, or
+/// empty: from now.
+pub fn listen(peer: Peer, id: Vec<u8>, query: Vec<(str, str)>, after: str) -> Listening needs { std.sys.Net } fails { Fault } {
+    let m = call_head(KIND_STREAM_OPEN, peer.session, id)
+    put_text(mut m, after)
+    put_varint(mut m, query.len())
+    for (name, value) in query { put_text(mut m, name); put_text(mut m, value) }
+    let fd = try { provide { std.sys.Unix.Live } { std.sys.Unix.connect(peer.path)? } } catch { _ => fail down(peer.path) }
+    errdefer std.sys.Net.close_quiet(move fd)
+    let r = try { send_message(fd, m)?; reply_of(peer.path, read_message(fd, MAX_ANSWER + 2)?)? } catch { std.sys.IoError { .. } => fail down(peer.path), _ => ? }
+    if r.status != 0 { fail fault_of_reply(peer.path, r) }
+    Listening { fd, path: peer.path.clone(), waiting: [], ended: false }
+}
+
+pub fn Listening.close(move l: Listening) needs { std.sys.Net } {
+    let Listening { fd, .. } = move l
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Waits for the next event. `.None`: the service ended the stream.
+pub fn Listening.next(mut l: Listening) -> Option<Event> needs { std.sys.Net } fails { Fault } {
+    while l.waiting.len() == 0 {
+        if l.ended { return .None }
+        let got: Option<Vec<u8>> = read_message(l.fd, MAX_ANSWER) catch { _ => .None }
+        let .Some(m) = got else { fail unreadable(l.path, "the stream broke off") }
+        try {
+            let r = Reader.new(m)
+            let kind = r.byte()?
+            let status = r.byte()?
+            if kind != KIND_EVENTS || (status != 0 && status != 13) { fail Malformed { what: "no events" } }
+            l.ended = status == 13
+            for _ in 0..r.varint()? {
+                if r.varint()? != 0 { fail Malformed { what: "an event with a type" } }
+                let id: str = Wire.get(mut r)?
+                let name: str = Wire.get(mut r)?
+                let json: str = Wire.get(mut r)?
+                l.waiting.push(Event { id, name, json })
+            }
+        } catch { Malformed { what } => fail unreadable(l.path, what) }
+    }
+    let first = l.waiting[0].clone()
+    l.waiting = [l.waiting[i].clone() for i in 1..l.waiting.len()]
+    .Some(first)
+}

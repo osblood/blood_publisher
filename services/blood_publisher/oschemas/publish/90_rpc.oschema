@@ -1,0 +1,13 @@
+service PublishApi {
+  version:     "1.0.0"
+  description: "Make the HTML version of books, refresh and remove it"
+
+  book_publish(book: str)   -> Publication error: BookNotFound  @auth("publish.write")  # id or abs folder; ASYNC→publication_get
+  book_unpublish(book: str) -> bool                             @auth("publish.write")  # false=was not published
+  publish_all()             -> u32                              @auth("publish.write")  # every book; ASYNC; how many queued
+  publish_refresh()         -> u32                              @auth("publish.write")  # only stale ones; ASYNC; how many queued
+  schedule_set(minutes: u32) -> u32                             @auth("publish.write")  # publish_refresh this often; 0=never; kept over restarts
+  schedule_get()            -> u32                              @readonly
+  publication_get(book: str) -> Publication error: BookNotFound @readonly
+  publication_list()        -> [Publication]                    @readonly
+}

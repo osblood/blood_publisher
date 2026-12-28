@@ -1,0 +1,8 @@
+service BooksApi {
+  version:     "1.0.0"
+  description: "Find the books in the repositories of this Hero"
+
+  book_list(filter: BookFilter) -> [Book]                         @readonly  # by id
+  book_get(book: str)           -> Book error: BookNotFound       @readonly  # id or abs folder
+  collection_list()             -> [Collection]                   @readonly
+}

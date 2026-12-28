@@ -1,0 +1,185 @@
+/// The wiring of the service: which layer does which domain, its tasks, and its own commands. The
+/// standard commands are in the library `command_line`.
+namespace publisher
+
+pub const NAME: str = "blood_publisher"
+pub const VERSION: str = "0.1.0"
+priv const ABOUT: str = "Finds the books in your repositories and publishes them as web pages"
+/// Books that are made at the same time.
+priv const WORKERS: u64 = 3
+/// `user:password`, more than one with spaces between; or `open`.
+priv const LOGINS: str = "BLOOD_PUBLISHER_LOGINS"
+
+priv const OWN: str = "
+  list [TEXT]          the books; * is published, ! is older than its sources
+  publish BOOK         make its page, and wait for it. BOOK is an id or a folder
+  publish-all          make the pages of all books
+  refresh              make those again whose sources are newer
+  remove BOOK          take its page away; the sources stay
+  schedule [MINUTES]   refresh by itself this often, 0 is never
+  fetch PATH           what the web site answers
+"
+
+/// `COMMIT` is in `stamp.blood`, which `make` writes.
+priv fn about() -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN } }
+
+/// How many methods are ours; those of the library come after them.
+priv const OURS: u64 = 11
+
+priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+{
+    fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
+        if index < OURS {
+            return provide { publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line) } { rpc_dispatch(index, who, params)? }
+        }
+        provide { rpcbin.Caller.Is(who) } {
+            provide { Site.Books(p, who_reads) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_dispatch(index - OURS, who, params)? } }
+        }
+    }
+    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
+        if index < OURS { return rpcbin.no_stream()? }
+        provide { rpcbin.Caller.Is(who) } {
+            provide { Site.Books(p, who_reads) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_follow(index - OURS, who, query)? } }
+        }
+    }
+}
+
+pub fn all_methods(service: str) -> Vec<rpcbin.Method> {
+    let all = rpc_methods(service)
+    for m in webrpc.rpc_methods(service) { all.push(m.clone()) }
+    all
+}
+
+/// Kept by hero_router; `lab` reads it. None, or no lab: nobody comes in through a door.
+priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
+    let c = std.sys.command("lab")
+    c.args = ["secrets", "get", LOGINS]
+    c.timeout_ns = 20_000_000_000
+    try { return std.sys.Process.run(c)?.stdout.clone() } catch {
+        std.sys.Nonzero { .. } => std.sys.Stdio.eprintln("$LOGINS is not set: nobody comes in through a door of a proxy"),
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("lab does not say what $LOGINS is ($kind): nobody comes in through a door of a proxy"),
+    }
+    ""
+}
+
+/// The tasks beside the server: they end with it.
+priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers, line: view std.sync.Mutex<publisher.publish.Line>, held: view std.sync.Mutex<webrpc.http.Held>, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks }
+{
+    provide { rpcbin.Live.On(bus.state, bus.due) } {
+        scope {
+            let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for i in 0..WORKERS { tasks.push_linear(fork { publisher.publish.work(p, line, i) }) }
+            tasks.push_linear(fork { publisher.publish.keep_time(p, line) })
+            let code = provide { App(p, who_reads, line, held) } { rpcbin.serve_until_told(server, bus, watch) }
+            for t in move tasks { std.tasks.Task.cancel(move t) }
+            code
+        }
+    }
+}
+
+/// `--server`: serves until it is told to stop.
+priv fn serve() -> u8
+    needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
+{
+    let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
+    let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME" }
+    let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about().commit_bytes(), methods: all_methods(NAME) }
+    try {
+        std.sys.Fs.make_dir_all(p.site())?
+        let watch = rpcbin.stop_signals()?
+        let line = std.sync.Mutex.new(publisher.publish.Line.new())
+        let held = std.sync.Mutex.new(webrpc.http.Held.new())
+        let bus = rpcbin.Bus.new()
+        let code = run(server, p, readers(setting()), line, held, bus, watch)
+        rpcbin.Bus.close(move bus)
+        webrpc.http.Held.close(std.sync.Mutex.into_inner(move held))
+        let _ = std.sync.Mutex.into_inner(move line)
+        std.sys.Signals.close(move watch) ?? ()
+        code
+    } catch { std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$NAME: $path: $kind"); 1 } }
+}
+
+/// The commands of this service. They call the running server. `.None`: no such command.
+priv fn own(args: Vec<str>) -> Option<u8>
+    needs { publisher.books.BooksApi, publisher.publish.PublishApi, webrpc.http.HttpApi, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault }
+{
+    if args[0] == "list" && args.len() <= 2 {
+        let f = publisher.books.BookFilter { text: if args.len() == 2 { .Some(args[1].clone()) } else { .None } }
+        for b in publisher.books.BooksApi.book_list(f)? {
+            command_line.say("${if b.stale { "!" } else if b.url is .Some(_) { "*" } else { " " }} ${b.id}  ${b.title}")
+        }
+        return .Some(0)
+    }
+    if args[0] == "publish" && args.len() == 2 { return .Some(publish_one(book_name(args[1]))?) }
+    if args == ["publish-all"] { command_line.say("${publisher.publish.PublishApi.publish_all()?} books are being made"); return .Some(0) }
+    if args == ["refresh"] { command_line.say("${publisher.publish.PublishApi.publish_refresh()?} books are being made"); return .Some(0) }
+    if args[0] == "remove" && args.len() == 2 {
+        command_line.say(if publisher.publish.PublishApi.book_unpublish(book_name(args[1]))? { "removed" } else { "it was not published" })
+        return .Some(0)
+    }
+    if args[0] == "schedule" && args.len() <= 2 {
+        let m = if args.len() == 1 { publisher.publish.PublishApi.schedule_get()? } else {
+            let n: Option<u64> = try std.num.parse_u64(args[1])
+            let .Some(n) = n else { return .None }
+            if n > 525_600 { return .None }
+            publisher.publish.PublishApi.schedule_set(n.to_u32())?
+        }
+        command_line.say(if m == 0 { "never by itself" } else { "every $m minutes" })
+        return .Some(0)
+    }
+    if args[0] == "fetch" && args.len() == 2 { return .Some(fetch(args[1])?) }
+    .None
+}
+
+/// A folder as you type it, from where you are; anything else is an id.
+priv fn book_name(x: str) -> str needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$x/booklet.toml") ?? false { std.sys.Fs.resolve(x) ?? x.clone() } else { x.clone() }
+}
+
+priv fn publish_one(book: str) -> u8 needs { publisher.publish.PublishApi, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let x = publisher.publish.PublishApi.book_publish(book)?
+    while x.state == .Queued || x.state == .Running {
+        std.tasks.sleep(std.time.millis(100)) ?? ()
+        x = publisher.publish.PublishApi.publication_get(x.book)?
+    }
+    if x.error is .Some(why) { std.sys.Stdio.eprintln(why); return 1 }
+    command_line.say("/${webrpc.encode_path(x.book)}.html${if x.changed { "" } else { "  (nothing changed)" }}")
+    0
+}
+
+priv fn fetch(path: str) -> u8 needs { webrpc.http.HttpApi, std.sys.Stdio } fails { rpcbin.Fault } {
+    let r = webrpc.http.HttpApi.http_request(webrpc.http.Request { method: "GET", path: path.clone(), body: rpcbin.Bin { bytes: [] } })?
+    std.sys.Stdio.eprintln("${r.status}")
+    for h in r.headers { std.sys.Stdio.eprintln("${h.name}: ${h.value}") }
+    std.sys.Stdio.write_out(r.body.bytes) ?? ()
+    if r.more is .Some(more) {
+        let at = r.body.bytes.len()
+        while true {
+            let part = webrpc.http.HttpApi.http_read(webrpc.http.BodyRead { more: more.clone(), offset: at })?
+            std.sys.Stdio.write_out(part.data.bytes) ?? ()
+            at += part.data.bytes.len()
+            if part.last { break }
+        }
+    }
+    if r.status < 400 { 0 } else { 1 }
+}
+
+priv fn call(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    try {
+        let peer = command_line.connect(NAME)?
+        defer { command_line.disconnect(peer) ?? () }
+        let code = provide { publisher.books.BooksApi.Remote(peer), publisher.publish.PublishApi.Remote(peer), webrpc.http.HttpApi.Remote(peer) } { own(args)? }
+        code ?? command_line.wrong_command(NAME)
+    } catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 } }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        // First the standard commands: none of them makes a file.
+        if command_line.standard(about(), args) is .Some(code) { return code }
+        if args == ["--server"] { provide { std.sys.Signals.Live } { serve() } } else { call(args) }
+    }
+}

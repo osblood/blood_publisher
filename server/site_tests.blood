@@ -1,0 +1,26 @@
+namespace publisher
+
+priv fn asked(headers: Vec<webrpc.http.Header>) -> webrpc.Ask { webrpc.Ask { method: "GET", path: "/", headers: headers.clone() } }
+
+priv fn answered(ask: webrpc.Ask, said: str, box: bool) -> u32 {
+    let who = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box, ends_at: rpcbin.Time { secs: 0 } }
+    if refusal(ask, readers(said), who) is .Some(r) { r.status.to_u32() } else { 200 }
+}
+
+test "who may read" {
+    let here = asked([])
+    let door = asked([webrpc.header("x-hero-person", "")])
+    let known = asked([webrpc.header("x-hero-person", ""), webrpc.header("authorization", "Basic YW46c2VjcmV0")])
+    // No setting: the Hero itself, and nobody through a door.
+    assert answered(here, "", true) == 200
+    assert answered(here, "", false) == 403
+    assert answered(door, "", true) == 403
+    assert answered(known, "", true) == 403
+    // A setting that says nothing useful opens nothing.
+    assert answered(door, "yes", true) == 403
+    assert answered(door, "an:secret", true) == 401
+    assert answered(here, "an:secret", false) == 401
+    assert answered(here, "an:secret", true) == 200
+    assert answered(known, "an:secret bo:x", true) == 200
+    assert answered(door, "open", true) == 200
+}
