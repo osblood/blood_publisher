@@ -1,0 +1,345 @@
+{
+ "components": {
+  "schemas": {
+   "BodyPart": {
+    "description": "One part of a body",
+    "properties": {
+     "data": {
+      "format": "obin",
+      "items": {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "last": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "data",
+     "last"
+    ],
+    "type": "object"
+   },
+   "BodyRead": {
+    "description": "The part of a body from offset",
+    "properties": {
+     "more": {
+      "type": "string"
+     },
+     "offset": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "more",
+     "offset"
+    ],
+    "type": "object"
+   },
+   "Gone": {
+    "description": "-32000: unknown, or not used for a minute",
+    "properties": {
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "message"
+    ],
+    "type": "object"
+   },
+   "Header": {
+    "description": "One line of an HTTP head; the name is lower case",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "value"
+    ],
+    "type": "object"
+   },
+   "Request": {
+    "description": "What a browser asks; the body is at most 1 MiB, else upload",
+    "properties": {
+     "body": {
+      "format": "obin",
+      "items": {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "headers": {
+      "items": {
+       "$ref": "#/components/schemas/Header"
+      },
+      "type": "array"
+     },
+     "method": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "upload": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "method",
+     "path",
+     "headers",
+     "body"
+    ],
+    "type": "object"
+   },
+   "Response": {
+    "description": "The first part of the answer; more: http_read has the rest; follow: http_follow gives what comes after it",
+    "properties": {
+     "body": {
+      "format": "obin",
+      "items": {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "follow": {
+      "type": "string"
+     },
+     "headers": {
+      "items": {
+       "$ref": "#/components/schemas/Header"
+      },
+      "type": "array"
+     },
+     "more": {
+      "type": "string"
+     },
+     "status": {
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "status",
+     "headers",
+     "body"
+    ],
+    "type": "object"
+   },
+   "TooLarge": {
+    "description": "-32001",
+    "properties": {
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "message"
+    ],
+    "type": "object"
+   },
+   "UploadPart": {
+    "description": "One part of an upload, at most 1 MiB; no upload: a new one",
+    "properties": {
+     "data": {
+      "format": "obin",
+      "items": {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "upload": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "description": "An HTTP server as calls",
+  "title": "HttpApi",
+  "version": "1.0.0"
+ },
+ "methods": [
+  {
+   "description": "One request of a browser",
+   "name": "http_request",
+   "params": [
+    {
+     "name": "req",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/Request"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "$ref": "#/components/schemas/Response"
+    }
+   },
+   "summary": "http_request"
+  },
+  {
+   "description": "The next part of a body",
+   "errors": [
+    {
+     "code": -32000,
+     "data": {
+      "properties": {
+       "error": {
+        "$ref": "#/components/schemas/Gone"
+       }
+      },
+      "type": "object"
+     },
+     "message": "Gone"
+    }
+   ],
+   "name": "http_read",
+   "params": [
+    {
+     "name": "req",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/BodyRead"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "$ref": "#/components/schemas/BodyPart"
+    }
+   },
+   "summary": "http_read"
+  },
+  {
+   "description": "id, for the next part and for Request.upload",
+   "errors": [
+    {
+     "code": -32000,
+     "data": {
+      "properties": {
+       "error": {
+        "$ref": "#/components/schemas/Gone"
+       }
+      },
+      "type": "object"
+     },
+     "message": "Gone"
+    },
+    {
+     "code": -32001,
+     "data": {
+      "properties": {
+       "error": {
+        "$ref": "#/components/schemas/TooLarge"
+       }
+      },
+      "type": "object"
+     },
+     "message": "TooLarge"
+    }
+   ],
+   "name": "http_upload",
+   "params": [
+    {
+     "name": "part",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/UploadPart"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "type": "string"
+    }
+   },
+   "summary": "http_upload"
+  },
+  {
+   "description": "frees a body or an upload early",
+   "name": "http_drop",
+   "params": [
+    {
+     "name": "id",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "type": "boolean"
+    }
+   },
+   "summary": "http_drop"
+  },
+  {
+   "description": "data: {\"text\": str}",
+   "name": "http_follow",
+   "params": [
+    {
+     "name": "follow",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "type": "null"
+    }
+   },
+   "summary": "http_follow",
+   "x-sse": {
+    "emits": [
+     "http.data",
+     "http.end"
+    ],
+    "endpoint": "/events",
+    "filter": "follow",
+    "terminal": "http.end"
+   }
+  }
+ ],
+ "openrpc": "1.3.2"
+}

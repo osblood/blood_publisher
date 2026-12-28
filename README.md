@@ -18,7 +18,7 @@ blood_publisher sites                     # the pages with chosen books, and wha
 ## What is a book
 
 A folder with a `booklet.toml` in a collection: a folder with the marker `.collection_docs`, at
-most two folders deep in a Git repository of the code folder. The walk is made each time. Names that
+most two folders deep in a Git repository of the code folder. A collection may be inside another. The walk is made each time. Names that
 start with `.` or `_` are skipped. The one-file HTML ebook is made, and a PDF when a site shows one. A book that `hdocs`
 refuses keeps its last page, and `publication_get` says what is wrong with it.
 

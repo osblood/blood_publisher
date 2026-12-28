@@ -31,6 +31,10 @@ clean() { [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null ||
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
 printf '# One\n\nfirst words\n' > "$book/01_one.md"
+# With a template of its own: found, wherever the service was started.
+mkdir "$book/templates"
+printf 'name = "test_own"\ndisplay_name = "test_ own"\ndescription = "test_"\nmode = "light"\n' > "$book/templates/test_own.toml"
+printf 'template = "test_own"\n' >> "$book/booklet.toml"
 
 id=$("$bin" list "test_ publisher book" | grep -o '[^ ]*test_publisher_book' | head -1)
 [ -n "$id" ] || fail "the book is not found"
@@ -52,7 +56,7 @@ rm "$book/02-A Page.md"
 printf '# One\n\nother words\n' > "$book/01_one.md"
 "$bin" list "test_ publisher book" | grep -q '^!' || fail "a newer source is not seen"
 # hdocs itself tells the publisher: nobody asks it here.
-hdocs build "$book" --format ebook --out "$HOME/hero/var/$name/test_hdocs" >/dev/null
+(cd "$book" && hdocs build . --format ebook --out "$HOME/hero/var/$name/test_hdocs" >/dev/null)
 rm -rf "$HOME/hero/var/$name/test_hdocs"
 for _ in $(seq 100); do "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null && break; sleep 0.1; done
 "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "hdocs did not make it publish again"

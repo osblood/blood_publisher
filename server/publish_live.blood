@@ -205,6 +205,8 @@ priv fn run_hdocs(book: str, work: str, pdf: bool) needs { std.sys.Process } fai
     // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
     // links and headings in the repositories, which are not ours.
     c.args = ["build", book.clone(), "--format", if pdf { "ebook,pdf" } else { "ebook" }, "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
+    // A book may have a template of its own: hdocs looks for `templates/` where it is started.
+    c.cwd = book.clone()
     c.timeout_ns = HDOCS_LIMIT_NS
     try { let _ = std.sys.Process.run(c)? } catch {
         std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },

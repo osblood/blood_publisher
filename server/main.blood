@@ -63,6 +63,9 @@ pub fn all_methods(service: str) -> Vec<rpcbin.Method> {
     all
 }
 
+/// What hero_router asks before it can call us. `API` is made by scripts/assets.sh.
+priv fn own_api() -> str { std.text.from_utf8(std.enc.base64_decode_vec(std.bytes.of_str(API), .Standard) ?? []) ?? "" }
+
 /// Kept by hero_router; `lab` reads it. None, or no lab: nobody comes in through a door.
 priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
     let c = std.sys.command("lab")
@@ -115,7 +118,7 @@ priv fn serve() -> u8
 {
     let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
     let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME" }
-    let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about().commit_bytes(), methods: all_methods(NAME) }
+    let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about().commit_bytes(), methods: all_methods(NAME), api: own_api() }
     try {
         std.sys.Fs.make_dir_all(p.site())?
         let who_reads = readers(setting())

@@ -2,7 +2,7 @@
 ///
 /// `<code>/<repo>` or `<code>/<owner>/<repo>`; in a repo at most two folders deep for the marker
 /// `.collection_docs`; a book is a folder in there with a `booklet.toml`. Names with `.` or `_`
-/// in front are skipped everywhere.
+/// in front are skipped everywhere. A collection may have others in it.
 namespace publisher.catalog
 
 /// Folders this service works with.
@@ -62,9 +62,11 @@ priv fn collections(code: str, repo: str, at: str, left: u64, mut out: Vec<Found
         if there("$path/$MARKER") {
             let said = std.sys.Fs.read_text("$path/$MARKER") ?? ""
             let books = ["$id/$b" for b in folders(path) if there("$path/$b/booklet.toml")]
-            let c = publisher.books.Collection { id, name: if said.trim().is_empty() { name.clone() } else { said.trim() }, repo: repo.clone(), path, books: books.len().to_u32() }
+            let c = publisher.books.Collection { id: id.clone(), name: if said.trim().is_empty() { name.clone() } else { said.trim() }, repo: repo.clone(), path, books: books.len().to_u32() }
             out.push(Found { collection: c, books })
-        } else if left > 1 { collections(code, repo, id, left - 1, mut out) }
+        }
+        // Also in a collection: hdocs finds one inside another too.
+        if left > 1 { collections(code, repo, id, left - 1, mut out) }
     }
 }
 
