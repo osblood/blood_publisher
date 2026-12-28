@@ -22,6 +22,9 @@ most two folders deep in a Git repository of the code folder. The walk is made e
 start with `.` or `_` are skipped. The one-file HTML ebook is made, and a PDF when a site shows one. A book that `hdocs`
 refuses keeps its last page, and `publication_get` says what is wrong with it.
 
+A folder with a `ready.html` (and `ready.pdf`, when a site shows one) is a finished book, of which the
+sources are elsewhere. It is shown as it is; `booklet.toml` then only has its `title` and `subtitle`.
+
 Publishing never changes a source: it runs `hdocs build --keep-source`, so it needs an `hdocs` that
 has that option. A build by hand without it repairs names, links and headings in the book's folder.
 

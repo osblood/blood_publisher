@@ -179,6 +179,26 @@ pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u6
 
 pub struct Failed { pub why: str }
 
+/// A book of which only the result is here: `ready.html`, and `ready.pdf`, in its folder.
+priv fn take_ready(book: str, work: str, pdf: bool) needs { std.sys.Fs } fails { Failed, std.sys.IoError } {
+    std.sys.Fs.write_atomic("$work/book-ebook.html", std.sys.Fs.read("$book/ready.html")?)?
+    if !pdf { return }
+    if !std.sys.Fs.exists("$book/ready.pdf")? { fail Failed { why: "it has a ready.html and no ready.pdf" } }
+    std.sys.Fs.write_atomic("$work/book.pdf", std.sys.Fs.read("$book/ready.pdf")?)?
+}
+
+priv fn run_hdocs(book: str, work: str, pdf: bool) needs { std.sys.Process } fails { Failed } {
+    let c = std.sys.command("hdocs")
+    // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
+    // links and headings in the repositories, which are not ours.
+    c.args = ["build", book.clone(), "--format", if pdf { "ebook,pdf" } else { "ebook" }, "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
+    c.timeout_ns = HDOCS_LIMIT_NS
+    try { let _ = std.sys.Process.run(c)? } catch {
+        std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },
+        std.sys.IoError { kind, .. } => fail Failed { why: "hdocs does not start or takes too long: $kind" },
+    }
+}
+
 /// Makes the page of one book. True when it differs from the one that was there: only then it is
 /// replaced, so nobody loads the same page again.
 priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
@@ -189,15 +209,7 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
     std.sys.Fs.make_dir_all(work)?
     let pdf = std.sys.Fs.exists(p.pdf_mark(id))?
-    let c = std.sys.command("hdocs")
-    // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
-    // links and headings in the repositories, which are not ours.
-    c.args = ["build", "${p.code}/$id", "--format", if pdf { "ebook,pdf" } else { "ebook" }, "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
-    c.timeout_ns = HDOCS_LIMIT_NS
-    try { let _ = std.sys.Process.run(c)? } catch {
-        std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },
-        std.sys.IoError { kind, .. } => fail Failed { why: "hdocs does not start or takes too long: $kind" },
-    }
+    if publisher.catalog.there("${p.code}/$id/ready.html") { take_ready("${p.code}/$id", work, pdf)? } else { run_hdocs("${p.code}/$id", work, pdf)? }
     let made = "$work/book-ebook.html"
     if !std.sys.Fs.exists(made)? { fail Failed { why: "hdocs made no $made" } }
     if pdf {

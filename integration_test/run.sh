@@ -24,6 +24,9 @@ call() { # call METHOD PARAMS: as JSON through hero_router, as an app does it
     curl -s -m 20 --unix-socket "${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/hero_router/rpc.sock" -H 'content-type: application/json' \
         -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/$name/api/sites/rpc"
 }
+said() { # the result is this; else the whole answer is shown
+    local got; got=$(cat); case $got in *"\"result\":$1"*) ;; *) echo "answer: $got" >&2; return 1 ;; esac
+}
 clean() { [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
@@ -82,14 +85,23 @@ call site_set "$(one "" "$id" html b_book)" | grep -q 'already used' || fail "tw
 
 "$bin" --restart >/dev/null
 "$bin" fetch /test_site/ 2>/dev/null | grep "test_ site" >/dev/null || fail "the site is gone after a restart"
+# hero_router may say for a moment that the service is not there.
+for _ in $(seq 100); do call site_login_list '{"site_name":"test_site"}' | grep -q '"result"' && break; sleep 0.1; done
 logins=${PATH_VAR:-$HOME/hero/var}/$name/logins
-call site_login_set '{"login":{"site_name":"test_site","user":"test_u","password":"test_p"}}' | grep -q true || fail "the login is not set"
+call site_login_set '{"login":{"site_name":"test_site","user":"test_u","password":"test_p"}}' | said true || fail "the login is not set"
 [ -f "$logins/$site" ] || fail "the login is not kept"
-call site_delete "{\"sid\":\"$site\"}" | grep -q true || fail "the site is not deleted"
+call site_delete "{\"sid\":\"$site\"}" | said true || fail "the site is not deleted"
 [ ! -e "$logins/$site" ] || fail "the logins of a deleted site are kept"
 site=
 "$bin" fetch /test_site/ >/dev/null 2>&1 && fail "a deleted site is still served"
 "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "the page is gone after a restart"
+
+# A finished book is shown as it is.
+printf '<p>as it came</p>\n' > "$book/ready.html"
+printf '%%PDF-1.7\n' > "$book/ready.pdf"
+"$bin" publish "$book" >/dev/null || fail "a finished book is refused"
+for _ in $(seq 50); do [ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] && break; sleep 0.1; done
+[ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] || fail "a finished book is not shown as it is"
 "$bin" remove "$id" | grep -q removed || fail "it is not removed"
 [ "$(code fetch "/$id.html")" = 1 ] || fail "a removed page is still served"
 
