@@ -12,6 +12,17 @@ priv fn need(name: str) -> Site needs { sql.Db, store.Place } fails { rpcbin.Fau
 
 priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
 
+/// The logins of a deleted site go too. The files are looked at before the rows: so a login of a site
+/// that is made at this moment is never taken for an old one.
+pub fn forget_logins(p: publisher.catalog.Places) needs { sql.Db, store.Place, std.sys.Fs, std.sys.Stdio } fails { rpcbin.Fault } {
+    let files = std.sys.Fs.list("${p.data}/logins") catch { std.sys.IoError { .. } => return }
+    let sids = [(s.sid ?? "").clone() for s in store.all<Site>()?]
+    for f in files {
+        if sids.contains(f.name) { continue }
+        std.sys.Fs.remove("${p.data}/logins/${f.name}") catch { e => std.sys.Stdio.eprintln("${e.path}: ${e.kind}: the logins of a deleted site are still there") }
+    }
+}
+
 /// What a visitor would miss of one book.
 priv fn missing(p: publisher.catalog.Places, b: SiteBook) -> Vec<str> needs { std.sys.Fs } {
     if publisher.catalog.about(p, b.book) is .None { return ["no such book"] }

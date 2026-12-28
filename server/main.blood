@@ -36,10 +36,12 @@ priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.M
             // Ours to manage is for this Hero, its admins, and the routers it granted these domains: the
             // router lets no other through. Only the web site is for people nobody knows.
             if who.anonymous && !who.box { fail rpcbin.Fault { status: 4, code: -32054, text: "only for who this Hero gave access" } }
-            return provide {
+            let answer = provide {
                 publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line),
                 publisher.sites.SitesApi.Live(p, line), publisher.sites.SitesRows.Stored,
             } { rpc_dispatch(index, who, params)? }
+            publisher.sites.forget_logins(p)?
+            return answer
         }
         let sites = store.all<publisher.sites.Site>()?
         provide { rpcbin.Caller.Is(who) } {

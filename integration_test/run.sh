@@ -82,7 +82,11 @@ call site_set "$(one "" "$id" html b_book)" | grep -q 'already used' || fail "tw
 
 "$bin" --restart >/dev/null
 "$bin" fetch /test_site/ 2>/dev/null | grep "test_ site" >/dev/null || fail "the site is gone after a restart"
+logins=${PATH_VAR:-$HOME/hero/var}/$name/logins
+call site_login_set '{"login":{"site_name":"test_site","user":"test_u","password":"test_p"}}' | grep -q true || fail "the login is not set"
+[ -f "$logins/$site" ] || fail "the login is not kept"
 call site_delete "{\"sid\":\"$site\"}" | grep -q true || fail "the site is not deleted"
+[ ! -e "$logins/$site" ] || fail "the logins of a deleted site are kept"
 site=
 "$bin" fetch /test_site/ >/dev/null 2>&1 && fail "a deleted site is still served"
 "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "the page is gone after a restart"
