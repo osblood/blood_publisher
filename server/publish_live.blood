@@ -4,21 +4,24 @@ namespace publisher.publish
 priv const HDOCS_LIMIT_NS: u64 = 600_000_000_000
 /// The stream that tells open pages of a new version.
 pub const NEWS: str = "news"
+/// The same for pages of a site. It says `*`, not which book: a reader may not know the others.
+pub const SITE_NEWS: str = "site_news"
 
 pub struct Line {
     /// The last time of each book.
     priv last: Map<str, Publication>,
     priv waiting: Vec<str>,
     priv running: Vec<str>,
+    priv pulling: bool,
 }
 
-pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [] } }
+pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [], pulling: false } }
 
 priv fn now() -> rpcbin.Time needs { std.sys.Clock } { rpcbin.Time { secs: std.time.wall_ns() / 1_000_000_000 } }
 
 /// Once in the line is enough. One that is being made now is made again after it: its sources
 /// may have changed since it began.
-priv fn ask(line: view std.sync.Mutex<Line>, book: str) -> Publication needs { std.sys.Clock } {
+pub fn ask(line: view std.sync.Mutex<Line>, book: str) -> Publication needs { std.sys.Clock } {
     let at = now()
     line.with { mut l =>
         if l.waiting.contains(book) && l.last.get_cloned(book) is .Some(p) { return p }
@@ -40,11 +43,28 @@ pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> 
     n
 }
 
-pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
-    (std.num.parse_u64((std.sys.Fs.read_text("${p.data}/schedule") ?? "0").trim()) ?? 0).to_u32()
+/// Minutes, when nobody chose.
+priv const OFTEN: u64 = 5
+
+/// One at a time: what the other finds is also for who comes second.
+pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let busy = line.with { mut l =>
+        let was = l.pulling
+        l.pulling = true
+        was
+    }
+    if busy { return .Some([]) }
+    let out = publisher.repos.pull_changed(p)
+    line.with { mut l => l.pulling = false }
+    let _ = refresh(p, line)
+    out
 }
 
-pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock } {
+pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
+    (std.num.parse_u64((std.sys.Fs.read_text("${p.data}/schedule") ?? "$OFTEN").trim()) ?? OFTEN).to_u32()
+}
+
+pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     fn book_publish(book: str) -> Publication fails { rpcbin.Fault } {
         let .Some(b) = publisher.catalog.find(p, book) else { fail unknown(book) }
         ask(line, b.id)
@@ -64,7 +84,7 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
         try {
             if !std.sys.Fs.exists(page)? { return false }
             std.sys.Fs.remove(page)?
-            if std.sys.Fs.exists(p.stamp_of(id))? { std.sys.Fs.remove(p.stamp_of(id))? }
+            for f in [p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
         } catch { e => fail failed(e) }
         true
     }
@@ -76,6 +96,10 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
     }
 
     fn publish_refresh() -> u32 fails { rpcbin.Fault } { refresh(p, line) }
+
+    fn repo_pull() -> std.Vec<str> fails { rpcbin.Fault } {
+        if pull(p, line) is .Some(names) { names } else { fail rpcbin.Fault { status: 1, code: -32603, text: "the Forge does not say which repositories changed" } }
+    }
 
     fn schedule_set(minutes: u32) -> u32 fails { rpcbin.Fault } {
         try { std.sys.Fs.write_atomic("${p.data}/schedule", std.bytes.of_str("$minutes\n"))? } catch { e => fail failed(e) }
@@ -130,7 +154,10 @@ pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u6
                 }
             }
             match out {
-                .Ok(changed) => if changed { webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html")) },
+                .Ok(changed) => if changed {
+                    webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html"))
+                    webrpc.send(SITE_NEWS, webrpc.event("*"))
+                },
                 .Err(why) => std.sys.Stdio.eprintln("$id: $why"),
             }
             // Told to stop: the rest of the line is not made.
@@ -150,10 +177,11 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     let began = std.time.wall_ns()
     if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
     std.sys.Fs.make_dir_all(work)?
+    let pdf = std.sys.Fs.exists(p.pdf_mark(id))?
     let c = std.sys.command("hdocs")
     // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
     // links and headings in the repositories, which are not ours.
-    c.args = ["build", "${p.code}/$id", "--format", "ebook", "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
+    c.args = ["build", "${p.code}/$id", "--format", if pdf { "ebook,pdf" } else { "ebook" }, "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
     c.timeout_ns = HDOCS_LIMIT_NS
     try { let _ = std.sys.Process.run(c)? } catch {
         std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },
@@ -161,6 +189,11 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     }
     let made = "$work/book-ebook.html"
     if !std.sys.Fs.exists(made)? { fail Failed { why: "hdocs made no $made" } }
+    if pdf {
+        if !std.sys.Fs.exists("$work/book.pdf")? { fail Failed { why: "hdocs made no $work/book.pdf" } }
+        std.sys.Fs.make_dir_all(std.path.parent(p.pdf_of(id)) ?? p.data)?
+        std.sys.Fs.rename("$work/book.pdf", p.pdf_of(id))?
+    }
     let page = p.page_of(id)
     let changed = !std.sys.Fs.exists(page)? || std.sys.Fs.read(page)? != std.sys.Fs.read(made)?
     if changed {
@@ -181,12 +214,12 @@ priv fn tail(s: str) -> str {
     t[t.floor_char_boundary(t.len() - 1500)..t.len()].clone()
 }
 
-/// Refreshes every so many minutes, when that was asked. The first time is one period after the start.
-pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+/// Pulls what changed and refreshes, every so many minutes. The first time is one period after the start.
+pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let last = std.sys.Clock.now() / 1_000_000_000
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
         let every = minutes(p).to_u64() * 60
         let t = std.sys.Clock.now() / 1_000_000_000
-        if every > 0 && t >= last + every { last = t; let _ = refresh(p, line) }
+        if every > 0 && t >= last + every { last = t; let _ = pull(p, line) }
     }
 }

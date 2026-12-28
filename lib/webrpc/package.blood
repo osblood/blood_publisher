@@ -1,6 +1,0 @@
-/// An HTTP server without a socket of its own: the domain `http` over binary RPC. A program says
-/// what it answers with the service `Site`; hero_proxy, or any other caller, is its front.
-Package {
-    name: "webrpc"
-    deps: [Dep { name: "rpcbin", caps: [.Fs, .Net, .Clock] }]
-}

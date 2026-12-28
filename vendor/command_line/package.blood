@@ -1,2 +1,0 @@
-/// The standard command line of every Blood program: start, stop, list, status and the others, and `--debug`.
-Package { name: "command_line", deps: [Dep { name: "rpcbin", source: .Path { path: "../rpcbin" } }] }

@@ -1,0 +1,10 @@
+service SitesApi {
+  version:     "1.0.0"
+  description: "Pages for readers: which books, in which sections, as web page or PDF, and who may read"
+
+  site_login_set(login: SiteLoginSet)  -> bool error: SiteNotFound            # false=that user got a new password
+  site_login_delete(login: SiteLogin)  -> bool error: SiteNotFound
+  site_login_list(site_name: str)      -> [str] error: SiteNotFound  @readonly  # users
+  site_check(site_name: str)           -> [SiteMissing] error: SiteNotFound  @readonly  # what a visitor would miss
+  site_publish(site_name: str)         -> u32 error: SiteNotFound             # makes its books in the forms it shows; ASYNC→site_check; how many queued
+}

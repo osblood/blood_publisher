@@ -1,0 +1,27 @@
+# blood_publisher.sites — a page with chosen books, at its own path of the publisher
+
+SiteForm = "both" | "html" | "pdf"  # what a visitor gets of a book
+
+SiteBook = {
+  book:     str                # books.Book.id
+  path?:    str                # /<site>/<path>/; ?=folder name of the book
+  title?:   str                # ?=title of the book
+  line?:    str                # under the title; ?=subtitle of the book
+  form:     SiteForm = "both"
+  picture?: str                # file in the book's folder, svg|png|jpg|webp; ?=intro.svg when it is there
+}
+
+SiteSection = {
+  title: str
+  books: [SiteBook]
+}
+
+# Site [rootobject]
+# One page for readers: <publisher>/<name>.
+Site = {
+  name:     str @nonblank @index @unique  # path: a-z 0-9 _ -
+  title:    str @nonblank
+  enabled:  bool @index                   # false=404 for visitors
+  open:     bool                          # true=no login; else site_login_set gives one
+  sections: [SiteSection]
+}

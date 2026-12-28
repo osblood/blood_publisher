@@ -1,0 +1,21 @@
+SiteLoginSet = {
+  site_name: str
+  user:      str  # no ':'
+  password:  str  # kept as a hash; never given back
+}
+
+SiteLogin = {
+  site_name: str
+  user:      str
+}
+
+SiteMissing = {
+  site_name: str
+  book:      str
+  what:      str  # "no such book" | "html not made" | "pdf not made" | "no such picture"
+}
+
+# -32000
+SiteNotFound = {
+  message: str
+}

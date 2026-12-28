@@ -22,13 +22,34 @@ pub fn readers(said: str) -> Readers {
 priv fn refusal(ask: webrpc.Ask, readers: Readers, who: rpcbin.SessionInfo) -> Option<webrpc.Reply> {
     let .Logins(logins) = readers else { return .None }
     // Through a door the caller is the proxy, whoever the visitor is.
-    if (who.box || who.admin) && !webrpc.through_a_door(ask) { return .None }
+    if is_ours(ask, who) { return .None }
     if webrpc.has_login(ask, logins) { return .None }
     .Some(if logins.len() > 0 { webrpc.ask_login("Books") } else { webrpc.text(403, "Nobody has a login here yet: see the setting BLOOD_PUBLISHER_LOGINS") })
 }
 
-pub layer Site.Books(p: publisher.catalog.Places, readers: Readers): webrpc.Site needs { std.sys.Fs, rpcbin.Caller } {
+/// This Hero itself or an admin, and not a visitor whom a proxy passed on.
+priv fn is_ours(ask: webrpc.Ask, who: rpcbin.SessionInfo) -> bool { (who.box || who.admin) && !webrpc.through_a_door(ask) }
+
+/// `/name/rest` as its two parts; the second is none without the slash.
+priv fn first_of(path: str) -> (str, Option<str>) {
+    let rest = path[1..path.len()].clone()
+    let i: Option<u64> = try rest.find("/")
+    if i is .Some(i) { (rest[0..i].clone(), .Some(rest[i + 1..rest.len()].clone())) } else { (rest, .None) }
+}
+
+/// `sites`: all of them, read for this request.
+pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<publisher.sites.Site>): webrpc.Site needs { std.sys.Fs, rpcbin.Caller } {
     fn answer(ask: webrpc.Ask) -> webrpc.Reply fails { rpcbin.Fault } {
+        // A site has its own readers. One that is off is for others as if it were not there.
+        if ask.path.starts_with("/") && ask.path.len() > 1 {
+            let (name, rest) = first_of(ask.path)
+            let ours = is_ours(ask, rpcbin.Caller.who())
+            for site in sites {
+                if site.name != name || !(ours || site.enabled) { continue }
+                if !ours && !site.open && !publisher.sites.may_read(p, site, ask) { return webrpc.ask_login(site.title.replace("\"", "'")) }
+                return publisher.sites.answer(p, site, rest, ask)
+            }
+        }
         if refusal(ask, readers, rpcbin.Caller.who()) is .Some(no) { return no }
         if ask.path == "/_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.NEWS) } else { webrpc.read_only() } }
         if ask.path == "/" && (ask.method == "GET" || ask.method == "HEAD") { return index(publisher.catalog.all_books(p)) }

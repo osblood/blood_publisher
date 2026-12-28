@@ -10,22 +10,52 @@ blood_publisher list                      # * published, ! older than its source
 cd ~/hero/code/my_repo/docs/my_manual
 blood_publisher publish .                 # make its page
 hdocs build . --format ebook              # tells the publisher by itself (--no-publish: not)
-blood_publisher schedule 10               # refresh what changed, every 10 minutes; 0 is never
+blood_publisher pull                      # newer versions from the Forge, and make those books again
+blood_publisher schedule 5                # do that by itself every 5 minutes (so it starts); 0 is never
+blood_publisher sites                     # the pages with chosen books, and what is missing on them
 ```
 
 ## What is a book
 
 A folder with a `booklet.toml` in a collection: a folder with the marker `.collection_docs`, at
 most two folders deep in a Git repository of the code folder. The walk is made each time. Names that
-start with `.` or `_` are skipped. Only the one-file HTML ebook is made. A book that `hdocs`
+start with `.` or `_` are skipped. The one-file HTML ebook is made, and a PDF when a site shows one. A book that `hdocs`
 refuses keeps its last page, and `publication_get` says what is wrong with it.
 
 Publishing never changes a source: it runs `hdocs build --keep-source`, so it needs an `hdocs` that
 has that option. A build by hand without it repairs names, links and headings in the book's folder.
 
-## Who may read
+## Sites: chosen books at one address
 
-This Hero itself and its admins, always. Others:
+A site is a page at `/<name>/` with sections, and in each section the books you choose: as page, as
+PDF, or both. It has its own title and its own logins, and the look of the OurWorld Venture books
+(`server/sites_page.blood`, and the picture in `server/assets`; both are in the program).
+
+| On the site | |
+|---|---|
+| `/<name>/` | the page |
+| `/<name>/<book>/` | the book |
+| `/<name>/<book>/<folder>.pdf` | its PDF, made each time the book is made |
+
+Make them in the app **Publisher** of the Navigator (`services/blood_publisher/happs/publisher`), or with
+the domain `sites`. The app also works from another Hero:
+
+1. On the Hero of the publisher, give the router key of the other one access to the service `blood_publisher`
+   (`access_grant_set` of hero_router, or its Remote page).
+2. On your machine: `make happ-install` in this repo, then open Publisher in the Navigator and choose that Hero.
+
+A router with that access may do everything here: give it only to who manages the sites.
+
+## New versions from the Forge
+
+Every 5 minutes one question to the Forge says which repositories were pushed to. Of those with
+published books it compares the newest commit, pulls when it differs, and makes the books again
+whose sources changed. An open page then loads the new version. **A folder with changes or commits
+that are not on the Forge is left as it is**, and looked at again the next time; the log says so.
+
+## Who may read all books
+
+The page `/` has every book of this Hero. This Hero itself and its admins, always. Others:
 
 | `lab secrets set BLOOD_PUBLISHER_LOGINS` | |
 |---|---|
@@ -50,25 +80,15 @@ hero_proxy_rpc domain_add '{"params":{"domain":"books.example.com","target_type"
 | Domain | |
 |---|---|
 | `books` | find and list the books and their collections |
-| `publish` | make, take away and refresh pages; the schedule |
+| `publish` | make, take away and refresh pages; pull the repositories; the schedule |
+| `sites` | the pages with chosen books, and who may read them |
 | `http` | the web site itself, as a web server over binary RPC |
 
 They are in `services/blood_publisher/oschemas`. Pages are in `~/hero/var/blood_publisher/books`.
 
-## The library: a web server over binary RPC
-
-`lib/webrpc` serves `http` for any Blood service. The service says which folders it shows, or answers
-itself; the library does paths, listings, etags, multipart forms, bodies in parts of 1 MiB, live
-events and basic authentication.
-
-```blood
-webrpc.files([webrpc.Mount { at: "/", folder: "/srv/site", listing: true }], ask)
-```
-
-Paths that leave the folder and hidden files are never served. `webrpc.through_a_door(ask)` tells a
-visitor of a proxy from the Hero itself. There are no byte ranges and no WebSockets.
+The web server over binary RPC is the library `webrpc` of `blood_lib`.
 
 ## Work on it
 
-`make check` before a push; `make run && make test-integration` tests the running service with a small
+`make check` and `make happ-check` before a push; `make run && make test-integration` tests the running service with a small
 book of its own, which it takes away again.

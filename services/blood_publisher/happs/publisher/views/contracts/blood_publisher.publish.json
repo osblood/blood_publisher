@@ -1,0 +1,290 @@
+{
+ "components": {
+  "schemas": {
+   "BookNotFound": {
+    "description": "-32000",
+    "properties": {
+     "message": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "title": "BookNotFound",
+    "type": "object"
+   },
+   "Publication": {
+    "description": "The last time a book was made; forgotten at a restart.",
+    "properties": {
+     "asked_at": {
+      "description": "UTC timestamp as Unix epoch seconds (u32, valid 1970-2106)",
+      "examples": [
+       1735689600,
+       2147483647
+      ],
+      "format": "otime",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "book": {
+      "default": "",
+      "description": "Book.id",
+      "type": "string"
+     },
+     "changed": {
+      "default": false,
+      "description": "done, and the HTML differs from before",
+      "type": "boolean"
+     },
+     "ended_at": {
+      "description": "UTC timestamp as Unix epoch seconds (u32, valid 1970-2106)",
+      "examples": [
+       1735689600,
+       2147483647
+      ],
+      "format": "otime",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "error": {
+      "description": "failed: what hdocs said",
+      "type": "string"
+     },
+     "state": {
+      "$ref": "#/components/schemas/PublishState"
+     }
+    },
+    "required": [
+     "state",
+     "asked_at"
+    ],
+    "title": "Publication",
+    "type": "object"
+   },
+   "PublishState": {
+    "description": "blood_publisher.publish \u2014 make and remove the HTML of books; the sources are never touched",
+    "enum": [
+     "queued",
+     "running",
+     "done",
+     "failed"
+    ],
+    "title": "PublishState",
+    "type": "string"
+   },
+   "otime": {
+    "description": "UTC timestamp as Unix epoch seconds (u32, valid 1970-2106)",
+    "examples": [
+     1735689600,
+     2147483647
+    ],
+    "format": "otime",
+    "maximum": 4294967295,
+    "minimum": 0,
+    "type": "integer"
+   }
+  }
+ },
+ "info": {
+  "description": "Make the HTML version of books, refresh and remove it",
+  "title": "PublishApi",
+  "version": "1.0.0"
+ },
+ "methods": [
+  {
+   "description": "id or abs folder; ASYNC\u2192publication_get",
+   "errors": [
+    {
+     "code": -32000,
+     "data": {
+      "properties": {
+       "error": {
+        "$ref": "#/components/schemas/BookNotFound"
+       }
+      },
+      "type": "object"
+     },
+     "message": "BookNotFound"
+    }
+   ],
+   "name": "book_publish",
+   "params": [
+    {
+     "name": "book",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "$ref": "#/components/schemas/Publication"
+    }
+   },
+   "summary": "book_publish"
+  },
+  {
+   "description": "false=was not published",
+   "name": "book_unpublish",
+   "params": [
+    {
+     "name": "book",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "type": "boolean"
+    }
+   },
+   "summary": "book_unpublish"
+  },
+  {
+   "description": "every book; ASYNC; how many queued",
+   "name": "publish_all",
+   "params": [],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "summary": "publish_all"
+  },
+  {
+   "description": "only stale ones; ASYNC; how many queued",
+   "name": "publish_refresh",
+   "params": [],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "summary": "publish_refresh"
+  },
+  {
+   "description": "SLOW; repos with published books and a newer version on the Forge; then publish_refresh. Not one with local work",
+   "name": "repo_pull",
+   "params": [],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "summary": "repo_pull"
+  },
+  {
+   "description": "repo_pull this often; 0=never; default 5; kept over restarts",
+   "name": "schedule_set",
+   "params": [
+    {
+     "name": "minutes",
+     "required": true,
+     "schema": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "summary": "schedule_set"
+  },
+  {
+   "name": "schedule_get",
+   "params": [],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "summary": "schedule_get",
+   "x-readonly": true
+  },
+  {
+   "errors": [
+    {
+     "code": -32000,
+     "data": {
+      "properties": {
+       "error": {
+        "$ref": "#/components/schemas/BookNotFound"
+       }
+      },
+      "type": "object"
+     },
+     "message": "BookNotFound"
+    }
+   ],
+   "name": "publication_get",
+   "params": [
+    {
+     "name": "book",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "$ref": "#/components/schemas/Publication"
+    }
+   },
+   "summary": "publication_get",
+   "x-readonly": true
+  },
+  {
+   "name": "publication_list",
+   "params": [],
+   "result": {
+    "description": "Method result",
+    "name": "result",
+    "schema": {
+     "items": {
+      "$ref": "#/components/schemas/Publication"
+     },
+     "type": "array"
+    }
+   },
+   "summary": "publication_list",
+   "x-readonly": true
+  }
+ ],
+ "openrpc": "1.3.2"
+}

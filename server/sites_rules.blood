@@ -1,0 +1,66 @@
+/// The rules of `sites` that its schema cannot say.
+namespace publisher.sites
+
+/// `a-z 0-9 _ -`, and a letter or digit first: what starts with `_` is the publisher's own.
+pub fn is_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 { return false }
+    let first = true
+    for c in s.chars() {
+        let plain = (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+        if !(plain || (!first && (c == 95 || c == 45))) { return false }
+        first = false
+    }
+    true
+}
+
+/// A path inside a folder, written plainly.
+pub fn is_inside(path: str) -> bool { webrpc.clean_path(webrpc.encode_path(path)) is .Some(c) && c == path && !path.is_empty() }
+
+pub fn is_picture(path: str) -> bool {
+    let low = std.text.ascii_lower_str(path)
+    is_inside(path) && (low.ends_with(".svg") || low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".webp"))
+}
+
+/// The name of a folder as a path: `Our-Book 2` is `our-book_2`.
+priv fn as_name(s: str) -> str {
+    let low = std.text.ascii_lower_str(s)
+    let out = ""
+    for i in 0..low.len() {
+        // A sign of more than one byte gives one `_` for each: only its first and last are cuts.
+        let one = if low.floor_char_boundary(i) == i && low.floor_char_boundary(i + 1) == i + 1 { low[i..i + 1].clone() } else { "_" }
+        if is_name(one) { out.push(one) } else if !out.is_empty() { out.push(if one == "-" { "-" } else { "_" }) }
+    }
+    out
+}
+
+/// Where a book is on its site.
+pub fn SiteBook.at(b: SiteBook) -> str { if b.path is .Some(at) { at.clone() } else { as_name(std.path.file_name(b.book) ?? b.book.clone()) } }
+
+priv fn said(x: Option<str>) -> Option<str> { if x is .Some(t) && !store.is_blank(t) { .Some(t.trim()) } else { .None } }
+
+priv fn no(why: str) -> rpcbin.Fault { store.refused(why) }
+
+impl store.Rules for Site {
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        // A form sends what was left empty as "": that is nothing.
+        for i in 0..x.sections.len() {
+            for n in 0..x.sections[i].books.len() {
+                let b = x.sections[i].books[n].clone()
+                x.sections[i].books[n] = SiteBook { path: said(b.path), title: said(b.title), line: said(b.line), picture: said(b.picture), ..b }
+            }
+        }
+        if !is_name(x.name) { fail no("name: `${x.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
+        let seen: Vec<str> = []
+        for s in x.sections {
+            if store.is_blank(s.title) { fail no("sections.title: must not be blank") }
+            for b in s.books {
+                if !is_inside(b.book) { fail no("sections.books.book: `${b.book}` is not the id of a book") }
+                let at = b.at()
+                if !is_name(at) { fail no("sections.books.path: `$at` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
+                if seen.contains(at) { fail no("sections.books.path: two books are at `$at`: give one another path") }
+                seen.push(at)
+                if b.picture is .Some(f) && !is_picture(f) { fail no("sections.books.picture: `$f` is not an svg, png, jpg or webp in the folder of the book") }
+            }
+        }
+    }
+}

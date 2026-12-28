@@ -16,7 +16,9 @@ priv const OWN: str = "
   publish-all          make the pages of all books
   refresh              make those again whose sources are newer
   remove BOOK          take its page away; the sources stay
-  schedule [MINUTES]   refresh by itself this often, 0 is never
+  sites                the pages with chosen books, and what is missing on them
+  pull                 take newer versions of the repositories from the Forge, and refresh
+  schedule [MINUTES]   do that by itself this often, 0 is never
   fetch PATH           what the web site answers
 "
 
@@ -24,23 +26,31 @@ priv const OWN: str = "
 priv fn about() -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN } }
 
 /// How many methods are ours; those of the library come after them.
-priv const OURS: u64 = 11
+priv const OURS: u64 = 30
 
 priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place }
 {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         if index < OURS {
-            return provide { publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line) } { rpc_dispatch(index, who, params)? }
+            // Ours to manage is for this Hero, its admins, and the routers it granted these domains: the
+            // router lets no other through. Only the web site is for people nobody knows.
+            if who.anonymous && !who.box { fail rpcbin.Fault { status: 4, code: -32054, text: "only for who this Hero gave access" } }
+            return provide {
+                publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line),
+                publisher.sites.SitesApi.Live(p, line), publisher.sites.SitesRows.Stored,
+            } { rpc_dispatch(index, who, params)? }
         }
+        let sites = store.all<publisher.sites.Site>()?
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Books(p, who_reads) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_dispatch(index - OURS, who, params)? } }
+            provide { Site.Books(p, who_reads, sites) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_dispatch(index - OURS, who, params)? } }
         }
     }
     fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
         if index < OURS { return rpcbin.no_stream()? }
+        let sites = store.all<publisher.sites.Site>()?
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Books(p, who_reads) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_follow(index - OURS, who, query)? } }
+            provide { Site.Books(p, who_reads, sites) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_follow(index - OURS, who, query)? } }
         }
     }
 }
@@ -65,13 +75,14 @@ priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
 
 /// The tasks beside the server: they end with it.
 priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers, line: view std.sync.Mutex<publisher.publish.Line>, held: view std.sync.Mutex<webrpc.http.Held>, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
-    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
 {
     provide { rpcbin.Live.On(bus.state, bus.due) } {
         scope {
             let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
             for i in 0..WORKERS { tasks.push_linear(fork { publisher.publish.work(p, line, i) }) }
             tasks.push_linear(fork { publisher.publish.keep_time(p, line) })
+            tasks.push_linear(fork { store.keep_on_disk() })
             let code = provide { App(p, who_reads, line, held) } { rpcbin.serve_until_told(server, bus, watch) }
             for t in move tasks { std.tasks.Task.cancel(move t) }
             code
@@ -79,7 +90,24 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
     }
 }
 
-/// `--server`: serves until it is told to stop.
+/// What lasts as long as the server.
+priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers) -> u8
+    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
+    fails { std.sys.IoError }
+{
+    let watch = rpcbin.stop_signals()?
+    let line = std.sync.Mutex.new(publisher.publish.Line.new())
+    let held = std.sync.Mutex.new(webrpc.http.Held.new())
+    let bus = rpcbin.Bus.new()
+    let code = run(server, p, who_reads, line, held, bus, watch)
+    rpcbin.Bus.close(move bus)
+    webrpc.http.Held.close(std.sync.Mutex.into_inner(move held))
+    let _ = std.sync.Mutex.into_inner(move line)
+    std.sys.Signals.close(move watch) ?? ()
+    code
+}
+
+/// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve() -> u8
     needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
 {
@@ -88,23 +116,31 @@ priv fn serve() -> u8
     let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about().commit_bytes(), methods: all_methods(NAME) }
     try {
         std.sys.Fs.make_dir_all(p.site())?
-        let watch = rpcbin.stop_signals()?
-        let line = std.sync.Mutex.new(publisher.publish.Line.new())
-        let held = std.sync.Mutex.new(webrpc.http.Held.new())
-        let bus = rpcbin.Bus.new()
-        let code = run(server, p, readers(setting()), line, held, bus, watch)
-        rpcbin.Bus.close(move bus)
-        webrpc.http.Held.close(std.sync.Mutex.into_inner(move held))
-        let _ = std.sync.Mutex.into_inner(move line)
-        std.sys.Signals.close(move watch) ?? ()
-        code
-    } catch { std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$NAME: $path: $kind"); 1 } }
+        let who_reads = readers(setting())
+        provide { sql.sqlite.Open("${p.data}/$NAME.sqlite", readers: 4), store.Place.Is(NAME, 0) } {
+            store.make_tables()?
+            publisher.sites.open_rows()?
+            attend(server, p, who_reads)?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$NAME: $path: $kind"); 1 },
+        rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("$NAME: $text"); 1 },
+        e => { std.sys.Stdio.eprintln("$NAME: $e"); 1 },
+    }
 }
 
 /// The commands of this service. They call the running server. `.None`: no such command.
 priv fn own(args: Vec<str>) -> Option<u8>
-    needs { publisher.books.BooksApi, publisher.publish.PublishApi, webrpc.http.HttpApi, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault }
+    needs { publisher.books.BooksApi, publisher.publish.PublishApi, webrpc.http.HttpApi, publisher.sites.SitesApi, publisher.sites.SitesRows, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault }
 {
+    if args == ["sites"] {
+        for s in publisher.sites.SitesRows.site_list_full()? {
+            let users = publisher.sites.SitesApi.site_login_list(s.name)?.len()
+            command_line.say("/${s.name}/  ${s.title}  ${if !s.enabled { "off" } else if s.open { "open to all" } else { "$users logins" }}")
+            for m in publisher.sites.SitesApi.site_check(s.name)? { command_line.say("    ${m.book}: ${m.what}") }
+        }
+        return .Some(0)
+    }
     if args[0] == "list" && args.len() <= 2 {
         let f = publisher.books.BookFilter { text: if args.len() == 2 { .Some(args[1].clone()) } else { .None } }
         for b in publisher.books.BooksApi.book_list(f)? {
@@ -115,6 +151,10 @@ priv fn own(args: Vec<str>) -> Option<u8>
     if args[0] == "publish" && args.len() == 2 { return .Some(publish_one(book_name(args[1]))?) }
     if args == ["publish-all"] { command_line.say("${publisher.publish.PublishApi.publish_all()?} books are being made"); return .Some(0) }
     if args == ["refresh"] { command_line.say("${publisher.publish.PublishApi.publish_refresh()?} books are being made"); return .Some(0) }
+    if args == ["pull"] {
+        for r in publisher.publish.PublishApi.repo_pull()? { command_line.say(r) }
+        return .Some(0)
+    }
     if args[0] == "remove" && args.len() == 2 {
         command_line.say(if publisher.publish.PublishApi.book_unpublish(book_name(args[1]))? { "removed" } else { "it was not published" })
         return .Some(0)
@@ -170,7 +210,7 @@ priv fn call(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Fs,
     try {
         let peer = command_line.connect(NAME)?
         defer { command_line.disconnect(peer) ?? () }
-        let code = provide { publisher.books.BooksApi.Remote(peer), publisher.publish.PublishApi.Remote(peer), webrpc.http.HttpApi.Remote(peer) } { own(args)? }
+        let code = provide { publisher.books.BooksApi.Remote(peer), publisher.publish.PublishApi.Remote(peer), publisher.sites.SitesApi.Remote(peer), publisher.sites.SitesRows.Remote(peer), webrpc.http.HttpApi.Remote(peer) } { own(args)? }
         code ?? command_line.wrong_command(NAME)
     } catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 } }
 }

@@ -1,4 +1,5 @@
 target/
 server/gen/
 server/stamp.blood
-lib/webrpc/gen/
+/lib/
+server/background.blood

@@ -19,7 +19,12 @@ head_of() { "$bin" fetch "$1" 2>&1 >/dev/null || true; }
 had_marker=0; [ -e docs/.collection_docs ] && had_marker=1
 mkdir -p "$book"
 [ $had_marker = 1 ] || touch docs/.collection_docs
-clean() { [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
+site=
+call() { # call METHOD PARAMS: as JSON through hero_router, as an app does it
+    curl -s -m 20 --unix-socket "${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/hero_router/rpc.sock" -H 'content-type: application/json' \
+        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/$name/api/sites/rpc"
+}
+clean() { [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
 printf '# One\n\nfirst words\n' > "$book/01_one.md"
@@ -54,7 +59,32 @@ for bad in /../hero_repo.toml /%2e%2e/schedule /nothing.html; do
     "$bin" fetch "$bad" >/dev/null 2>&1 && fail "$bad is served"
 done
 
+# A site: the same book as page and PDF, at a path of its own.
+one() { printf '{"data":{%s"name":"test_site","title":"test_ site","enabled":true,"open":false,"sections":[{"title":"One","books":[{"book":"%s","form":"%s","path":"%s","line":""}]}]}}' "$1" "$2" "$3" "$4"; }
+site=$(call site_set "$(one "" "$id" both a_book)" | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')
+[ -n "$site" ] || fail "the site is not made"
+call site_check '{"site_name":"test_site"}' | grep -q 'pdf not made' || fail "a PDF that is not there is not told"
+call site_publish '{"site_name":"test_site"}' | grep -q '"result":1' || fail "the site does not make its book"
+for _ in $(seq 100); do call site_check '{"site_name":"test_site"}' | grep -qF '"result":[]' && break; sleep 0.1; done
+call site_check '{"site_name":"test_site"}' | grep -qF '"result":[]' || fail "the book of the site is not made"
+"$bin" fetch /test_site/ 2>/dev/null | grep -F 'href="a_book/"' >/dev/null || fail "the page of the site has no link to the book"
+"$bin" fetch /test_site/a_book/ 2>/dev/null | grep "other words" >/dev/null || fail "the book is not on the site"
+head_of /test_site/a_book/ | grep -qi '^x-hero-publisher: /test_site/_events' || fail "the page does not say where its news is"
+"$bin" fetch /test_site/a_book/test_publisher_book.pdf 2>/dev/null | head -c 5 | grep -q '%PDF-' || fail "the PDF is not on the site"
+"$bin" fetch /test_site/_background.jpg 2>/dev/null | cmp -s - server/assets/background.jpg || fail "the picture behind the page is another one"
+for bad in /test_site/a_book/booklet.toml /test_site/nothing/ /test_site/a_book/../../x; do
+    "$bin" fetch "$bad" >/dev/null 2>&1 && fail "$bad is served"
+done
+call site_set "$(one "\"sid\":\"$site\"," "$id" html a_book)" >/dev/null
+"$bin" fetch /test_site/a_book/test_publisher_book.pdf >/dev/null 2>&1 && fail "a PDF is given that the site does not show"
+call site_set "$(one "" "../../etc" html a_book)" | grep -q '"error"' || fail "a site takes a book outside the code folder"
+call site_set "$(one "" "$id" html b_book)" | grep -q 'already used' || fail "two sites have one name"
+
 "$bin" --restart >/dev/null
+"$bin" fetch /test_site/ 2>/dev/null | grep "test_ site" >/dev/null || fail "the site is gone after a restart"
+call site_delete "{\"sid\":\"$site\"}" | grep -q true || fail "the site is not deleted"
+site=
+"$bin" fetch /test_site/ >/dev/null 2>&1 && fail "a deleted site is still served"
 "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "the page is gone after a restart"
 "$bin" remove "$id" | grep -q removed || fail "it is not removed"
 [ "$(code fetch "/$id.html")" = 1 ] || fail "a removed page is still served"

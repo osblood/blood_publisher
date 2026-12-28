@@ -1,0 +1,23 @@
+namespace publisher.repos
+
+priv fn at(name: str, t: str) -> Pushed { Pushed { full_name: name.clone(), updated_at: t.clone() } }
+
+test "only what was pushed since the last time is waiting" {
+    let s = read_seen("2026-12-28T10:00:00Z\na/late\n")
+    assert s.waiting == ["a/late"]
+    let was = s.since.clone()
+    assert !take(mut s, was, [at("a/new", "2026-12-28T12:00:00Z"), at("a/late", "2026-12-28T11:00:00Z"), at("a/old", "2026-12-28T10:00:00Z")])
+    assert s.since == "2026-12-28T12:00:00Z"
+    assert s.waiting == ["a/late", "a/new"]
+    assert read_seen(write_seen(s)).waiting == s.waiting
+    // The first time everything is new, and a full page says there is more.
+    let none = read_seen("")
+    assert take(mut none, "", [at("r/$i", "2026-12-28T12:00:00Z") for i in 0..PAGE])
+    assert none.waiting.len() == PAGE
+}
+
+test "the name of a checkout on the Forge" {
+    assert origin_of("[remote \"origin\"]\n\turl = https://forge.ourworld.tf/a/b.git\n") == .Some("a/b")
+    assert origin_of("\turl = ssh://git@forge.ourworld.tf/a/b\n") == .Some("a/b")
+    assert origin_of("\turl = https://example.org/a/b.git\n") is .None
+}

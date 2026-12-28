@@ -1,2 +1,0 @@
-/// Prototype of Hero's binary RPC (`rpc_bin.sock`) in Blood, on `std` alone.
-Package { name: "rpcbin" }

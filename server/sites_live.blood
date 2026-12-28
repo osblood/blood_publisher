@@ -1,0 +1,65 @@
+/// The domain `sites`: what is not made from its schema.
+namespace publisher.sites
+
+pub fn named(name: str) -> Option<Site> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let all = store.having<Site>([store.word_cell("name", name)])?
+    if all.len() > 0 { .Some(all[0].clone()) } else { .None }
+}
+
+priv fn need(name: str) -> Site needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if named(name)? is .Some(s) { s } else { fail rpcbin.declared(0, "there is no site `$name`", .None) }
+}
+
+priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
+
+/// What a visitor would miss of one book.
+priv fn missing(p: publisher.catalog.Places, b: SiteBook) -> Vec<str> needs { std.sys.Fs } {
+    if publisher.catalog.about(p, b.book) is .None { return ["no such book"] }
+    let out: Vec<str> = []
+    if b.form != .Pdf && !publisher.catalog.there(p.page_of(b.book)) { out.push("html not made") }
+    if b.form != .Html && !publisher.catalog.there(p.pdf_of(b.book)) { out.push("pdf not made") }
+    if b.picture is .Some(f) && !publisher.catalog.there("${p.code}/${b.book}/$f") { out.push("no such picture") }
+    out
+}
+
+pub layer SitesApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): SitesApi needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    fn site_login_set(login: SiteLoginSet) -> bool fails { rpcbin.Fault } {
+        let site = need(login.site_name)?
+        if store.is_blank(login.user) || login.user.contains(":") || login.user.contains("\t") || login.user.contains("\n") { fail store.refused("user: must not be blank, and has no `:`") }
+        if login.password.is_empty() { fail store.refused("password: must not be empty") }
+        try { set_login(p, site, login.user, login.password)? } catch {
+            std.sys.IoError { kind, path, .. } => fail rpcbin.Fault { status: 1, code: -32603, text: "$path: $kind" },
+            std.os.Errno { .. } => fail rpcbin.Fault { status: 1, code: -32603, text: "there are no random numbers" },
+        }
+    }
+
+    fn site_login_delete(login: SiteLogin) -> bool fails { rpcbin.Fault } {
+        let site = need(login.site_name)?
+        drop_login(p, site, login.user) catch { e => fail failed(e) }
+    }
+
+    fn site_login_list(site_name: str) -> std.Vec<str> fails { rpcbin.Fault } { users(p, need(site_name)?) }
+
+    fn site_check(site_name: str) -> std.Vec<SiteMissing> fails { rpcbin.Fault } {
+        let out: Vec<SiteMissing> = []
+        for s in need(site_name)?.sections {
+            for b in s.books { for what in missing(p, b) { out.push(SiteMissing { site_name: site_name.clone(), book: b.book.clone(), what: what.clone() }) } }
+        }
+        out
+    }
+
+    fn site_publish(site_name: str) -> u32 fails { rpcbin.Fault } {
+        let n: u32 = 0
+        for s in need(site_name)?.sections {
+            for b in s.books {
+                // Its PDF is from now on made each time the book is.
+                if b.form != .Html { publisher.catalog.want_pdf(p, b.book) catch { e => fail failed(e) } }
+                let gaps = missing(p, b)
+                if gaps.contains("no such book") { continue }
+                let old = publisher.catalog.find(p, b.book) is .Some(x) && x.stale
+                if old || gaps.contains("html not made") || gaps.contains("pdf not made") { let _ = publisher.publish.ask(line, b.book); n += 1 }
+            }
+        }
+        n
+    }
+}

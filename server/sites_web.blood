@@ -1,0 +1,67 @@
+/// What a site answers, for a reader who may see it.
+namespace publisher.sites
+
+priv const DAY: str = "private, max-age=86400"
+
+priv fn plain(name: str, value: str) -> webrpc.http.Header { webrpc.header(name, value) }
+
+/// The one file at `path` in `folder`.
+priv fn one_file(ask: webrpc.Ask, folder: str, path: str, headers: Vec<webrpc.http.Header>) -> webrpc.Reply needs { std.sys.Fs } {
+    let all: Vec<webrpc.http.Header> = [plain("x-content-type-options", "nosniff")]
+    for h in headers { all.push(h.clone()) }
+    webrpc.files([webrpc.Mount { at: "/", folder: folder.clone(), headers: all }], webrpc.Ask { method: ask.method.clone(), path: "/${webrpc.encode_path(path)}", headers: [h.clone() for h in ask.headers] })
+}
+
+priv fn pdf_name(b: SiteBook) -> str { "${std.path.file_name(b.book) ?? b.at()}.pdf" }
+
+priv fn picture_of(b: SiteBook, intro: bool) -> Option<str> { if b.picture is .Some(f) { .Some(f.clone()) } else if intro { .Some("intro.svg") } else { .None } }
+
+priv fn own(said: Option<str>, else_: str) -> str { if said is .Some(x) { x.clone() } else { else_.clone() } }
+
+/// The books as they are now. One whose sources are gone is left out: `site_check` tells of it.
+priv fn shelves(p: publisher.catalog.Places, site: Site) -> Vec<Shelf> needs { std.sys.Fs } {
+    let out: Vec<Shelf> = []
+    for s in site.sections {
+        let cards: Vec<Card> = []
+        for b in s.books {
+            let .Some(a) = publisher.catalog.about(p, b.book) else { continue }
+            cards.push(Card { at: b.at(), title: own(b.title, a.title), line: own(b.line, a.line), form: b.form, picture: picture_of(b, a.intro) is .Some(_), pdf: pdf_name(b) })
+        }
+        if cards.len() > 0 { out.push(Shelf { title: s.title.clone(), cards }) }
+    }
+    out
+}
+
+/// `rest`: what comes after `/<name>/`.
+pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: webrpc.Ask) -> webrpc.Reply needs { std.sys.Fs } {
+    if ask.method != "GET" && ask.method != "HEAD" { return webrpc.read_only() }
+    // The links on the page are relative: they need the slash.
+    let .Some(below) = rest else { return webrpc.redirect("/${site.name}/") }
+    if below.is_empty() {
+        let r = webrpc.html(page(site.title, shelves(p, site)))
+        r.headers.push(plain("cache-control", "no-cache"))
+        return r
+    }
+    if below == "_background.jpg" {
+        let all = std.enc.base64_decode_vec(std.bytes.of_str(BACKGROUND), .Standard) ?? []
+        return webrpc.Reply { status: 200, headers: [plain("content-type", "image/jpeg"), plain("cache-control", DAY)], body: .Bytes { all } }
+    }
+    if below == "_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.SITE_NEWS) } else { webrpc.read_only() } }
+    let i: Option<u64> = try below.find("/")
+    let at = if i is .Some(n) { below[0..n].clone() } else { below.clone() }
+    let file = if i is .Some(n) { below[n + 1..below.len()].clone() } else { "" }
+    for s in site.sections {
+        for b in s.books {
+            if b.at() != at { continue }
+            if i is .None { return webrpc.redirect("/${site.name}/$at/") }
+            if file.is_empty() && b.form != .Pdf { return one_file(ask, p.site(), "${b.book}.html", [plain("x-hero-publisher", "/${site.name}/_events")]) }
+            if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { return one_file(ask, "${p.data}/pdf", "${b.book}.pdf", []) }
+            if file == "_picture" && picture_of(b, true) is .Some(f) {
+                // An svg opened by itself could run code: not here.
+                return one_file(ask, "${p.code}/${b.book}", f, [plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")])
+            }
+            return webrpc.not_found()
+        }
+    }
+    webrpc.not_found()
+}

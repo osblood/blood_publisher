@@ -1,0 +1,43 @@
+namespace publisher.sites
+
+priv fn a_site(books: Vec<SiteBook>) -> Site { Site { name: "test_one", title: "A <b> & c", enabled: true, open: false, sections: [SiteSection { title: "First", books: [b.clone() for b in books] }] } }
+priv fn a_book(id: str) -> SiteBook { SiteBook { book: id.clone() } }
+
+priv fn refused(x: Site) -> bool { let y = x.clone(); if (try store.Rules.before(mut y)) is .Err(_) { true } else { false } }
+
+test "names and paths of a site" {
+    assert is_name("ourworldventure") && is_name("a_b-2")
+    for bad in ["", "_events", "-a", "A", "a/b", "a.b", "a b", ".."] { assert !is_name(bad) }
+    assert a_book("repo/docs/Outlook 2028").at() == "outlook_2028"
+    assert !refused(a_site([a_book("r/docs/a"), a_book("r/docs/b")]))
+    assert refused(a_site([a_book("r/docs/a"), a_book("q/docs/a")]))
+    assert refused(a_site([a_book("../etc")]))
+    assert refused(a_site([a_book("/etc/x")]))
+    for f in ["../x.svg", "/x.svg", ".x.svg", "a.html", "booklet.toml"] { assert refused(a_site([SiteBook { book: "r/a", picture: .Some(f.clone()) }])) }
+    assert !refused(a_site([SiteBook { book: "r/a", picture: .Some("img/a.PNG") }]))
+}
+
+test "the page shows what the form allows, and escapes what people wrote" {
+    let c = Card { at: "a", title: "T & <i>", line: "L", form: .Both, picture: true, pdf: "my book.pdf" }
+    let both = page("A <b>", [Shelf { title: "S", cards: [c.clone()] }])
+    assert both.contains("<h1>A &lt;b&gt;</h1>") && both.contains("T &amp; &lt;i&gt;") && !both.contains("<i>")
+    assert both.contains(">Read</a>") && both.contains("href=\"a/my%20book.pdf\"") && both.contains("a/_picture")
+    let html = page("x", [Shelf { title: "S", cards: [Card { form: .Html, picture: false, ..c.clone() }] }])
+    assert html.contains(">Read</a>") && !html.contains(".pdf") && !html.contains("_picture")
+    let pdf = page("x", [Shelf { title: "S", cards: [Card { form: .Pdf, ..c.clone() }] }])
+    assert !pdf.contains(">Read</a>") && pdf.contains(">PDF</a>")
+}
+
+test "a password is kept as a hash of its own" {
+    let a = hashed("s1", std.bytes.of_str("secret"))
+    assert a == hashed("s1", std.bytes.of_str("secret"))
+    assert a != hashed("s2", std.bytes.of_str("secret")) && a != hashed("s1", std.bytes.of_str("secreT"))
+    assert !a.contains("secret")
+}
+
+test "what a form left empty is not there" {
+    let x = a_site([SiteBook { book: "r/a", path: .Some(""), title: .Some(" "), line: .Some(" a line "), picture: .Some("") }])
+    store.Rules.before(mut x)?
+    let b = x.sections[0].books[0].clone()
+    assert b.path is .None && b.title is .None && b.picture is .None && b.line == .Some("a line")
+}

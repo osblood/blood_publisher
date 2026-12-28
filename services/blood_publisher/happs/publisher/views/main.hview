@@ -1,0 +1,96 @@
+# Publisher: the sites this Hero publishes, and the books they are made of.
+view main "Publisher"
+
+use blood_publisher.sites
+use blood_publisher.books
+use blood_publisher.publish
+
+state tab: string = "sites" route
+state adding: bool = false
+state new_name: string = ""
+state new_title: string = ""
+
+query sites = blood_publisher.sites.site_list_full()
+query books = blood_publisher.books.book_list(filter={})
+    when tab == "books"
+query every_min = blood_publisher.publish.schedule_get()
+
+let all = sites.?value.orValue([])
+let taken = all.exists(s, s.name == new_name.trim())
+
+action create = call blood_publisher.sites.site_set(data={name=new_name.trim(), title=new_title.trim(), enabled=false, open=false, sections=[]})
+    on ok
+        set adding = false
+        go site(name=new_name.trim())
+    on err: toast danger ("Could not make the site: " + err.message)
+
+action check_forge = call blood_publisher.publish.repo_pull()
+    on ok
+        toast success (size(result) == 0 ? "Every repository is up to date" : "Newer version taken of " + result.join(", "))
+        reload books
+    on err: toast danger ("Could not check the repositories: " + err.message)
+
+action publish(book: string) = call blood_publisher.publish.book_publish(book=book)
+    on ok
+        toast success "The page is being made"
+        reload books
+    on err: toast danger ("Could not publish: " + err.message)
+
+Column gap=4 padding=5
+    PageHead "Publisher" sub="Pages with your books, for people outside"
+        Button (check_forge.running ? "Checking…" : "Check for new versions") disabled=check_forge.running
+            on click: check_forge()
+        Button "New site" tone=primary icon="plus"
+            on click
+                set new_name = ""
+                set new_title = ""
+                set adding = true
+    Segmented options=["sites", "books"] labels=["Sites", "All books"] value<=>tab
+    if tab == "sites"
+        LoadError of=sites title="Could not read the sites" method="blood_publisher.sites.site_list_full" retry=true
+            on retry: reload sites
+        Table all as s key=s.name placeholder="Find a site"
+            on select: go site(name=key)
+            Col "Site" by=s.title
+                Text s.title weight=medium
+            Col "Address" by=s.name
+                Text ("/" + s.name + "/") mono=true
+            Col "Books" by=size(s.sections.map(x, x.books).flatten()) align=right sort=false
+                Text string(size(s.sections.map(x, x.books).flatten()))
+            Col "Readers" by=(s.open ? "Everybody" : "With a login") filter=true
+                Text (s.open ? "Everybody" : "With a login")
+            Col "State" by=(s.enabled ? "On" : "Off") filter=true
+                Pill (s.enabled ? "On" : "Off") tone=(s.enabled ? "success" : "neutral")
+            empty
+                EmptyState "No sites yet. Make one, and choose its books." icon="book"
+        if every_min.?value.hasValue()
+            Text (every_min.?value.orValue(0) == 0 ? "Books are not refreshed by themselves." : "Every " + string(every_min.?value.orValue(0)) + " minutes the repositories are checked, and books that changed are made again.") tone=mut size=12
+    else
+        LoadError of=books title="Could not read the books" method="blood_publisher.books.book_list" retry=true
+            on retry: reload books
+        Table books.?value.orValue([]) as b key=b.id placeholder="Find a book" loading=books.loading page_size=50
+            Col "Book" by=b.title
+                Text b.title weight=medium
+            Col "Repository" by=b.repo filter=true
+                Text b.repo
+            Col "Id" by=b.id
+                Text b.id mono=true size=12
+            Col "State" by=(b.?url.hasValue() ? (b.stale ? "Changed since" : "Published") : "Not published") filter=true
+                Pill (b.?url.hasValue() ? (b.stale ? "Changed since" : "Published") : "Not published") tone=(b.?url.hasValue() ? (b.stale ? "warning" : "success") : "neutral")
+            Col "" width="120px" sort=false
+                Button "Publish" size=sm disabled=publish.running
+                    on click: publish(book=b.id)
+            empty
+                EmptyState "No books in the repositories of this Hero" icon="book"
+    Modal title="New site" open=adding
+        on close: set adding = false
+        Column gap=3
+            Field "Title" hint="Stands on top of the page."
+                TextInput value<=>new_title placeholder="OurWorld Venture books" focus=true
+            Field "Address" hint="Small letters, digits, _ and -. The page is at /address/." error=(taken ? "There is a site with this address" : "")
+                TextInput value<=>new_name placeholder="ourworldventure" mono=true
+        slot actions
+            Button "Cancel"
+                on click: set adding = false
+            Button "Make site" tone=primary disabled=(new_name.trim() == "" or new_title.trim() == "" or taken or create.running)
+                on click: create()

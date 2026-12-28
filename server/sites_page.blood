@@ -1,0 +1,37 @@
+/// The page of a site: the template of the OurWorld Venture books. The picture behind it is in
+/// `background.blood`, made from `assets/background.jpg`.
+namespace publisher.sites
+
+priv const ICON: str = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CjxkZWZzPgo8bGluZWFyR3JhZGllbnQgaWQ9Im8iIHgxPSIxIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM4RkQwRjUiLz48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjM0E3RkM0Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMUQ0Qzg2Ii8+PC9saW5lYXJHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJzIiB4MT0iMSIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkZDMjdBIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRjA2NDVGIi8+PC9saW5lYXJHcmFkaWVudD4KPGNsaXBQYXRoIGlkPSJwIj48Y2lyY2xlIGN4PSIyNyIgY3k9IjM3IiByPSIyNSIvPjwvY2xpcFBhdGg+CjwvZGVmcz4KPGNpcmNsZSBjeD0iNDciIGN5PSIxNyIgcj0iMTUiIGZpbGw9InVybCgjcykiLz4KPGNpcmNsZSBjeD0iMjciIGN5PSIzNyIgcj0iMjUiIGZpbGw9InVybCgjbykiLz4KPGcgY2xpcC1wYXRoPSJ1cmwoI3ApIj4KPHBhdGggZD0iTTAgMzRDMTAgMjUgMTkgMjggMjcgMzRTNDQgNDIgNTQgMzJWNjRIMFoiIGZpbGw9IiMzNUIzQTYiLz4KPHBhdGggZD0iTTAgNDhDMTAgNDAgMjAgNDMgMjggNDhTNDUgNTQgNTQgNDZWNjRIMFoiIGZpbGw9IiMxNzcwN0MiLz4KPC9nPgo8L3N2Zz4K"
+
+priv const STYLE: str = ":root{--space:#030812;--head:#FFFFFF;--text:#D3E0EF;--blue:#8FC1F2}\n/* background.jpg: NASA, 'Ocean clouds seen from space', free Unsplash licence, https://unsplash.com/photos/yZygONrUBe8 (cropped, darkened) */\n*{box-sizing:border-box}\nhtml{background:var(--space);color-scheme:dark}\nbody::before{content:\"\";position:fixed;inset:0;z-index:-1;background:var(--space) url(_background.jpg) 50% 0/cover no-repeat}\nbody{margin:0;color:var(--text);font:17px/1.5 Inter,\"Helvetica Neue\",Arial,sans-serif}\nmain{max-width:1240px;margin:0 auto;padding:56px 24px 72px}\nh1{margin:0 0 36px;color:var(--head);font-size:clamp(30px,4.4vw,46px);line-height:1.12;letter-spacing:-.02em}\n.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:40px 32px}\narticle{display:flex;flex-direction:column}\n.pic{display:block;border-radius:12px;overflow:hidden;line-height:0;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 14px 36px rgba(0,0,0,.45)}\n.pic img{width:100%;height:auto;transition:transform .35s ease}\narticle:hover .pic img{transform:scale(1.03)}\nsection+section{margin-top:72px}\nh2{margin:0 0 22px;padding-top:18px;border-top:1px solid rgba(190,215,242,.38);color:var(--head);font-size:28px;line-height:1.2;letter-spacing:-.015em}\nh3{margin:16px 0 4px;font-size:22px;line-height:1.25;letter-spacing:-.01em}\nh3 a{color:var(--head);text-decoration:none}\nh3 a:hover{text-decoration:underline}\np{margin:0;color:var(--text)}\n.do{display:flex;gap:10px;margin-top:auto;padding-top:14px}\n.do a{padding:8px 20px;border:1px solid rgba(190,215,242,.55);border-radius:8px;color:#fff;font-weight:600;font-size:16px;text-decoration:none;background:rgba(6,18,36,.55)}\n.do a:hover{border-color:#fff}\n.do .read{background:var(--blue);border-color:var(--blue);color:#06203C}\n.do .read:hover{background:#fff}\na:focus-visible{outline:3px solid #E58A93;outline-offset:3px}\n@media (prefers-reduced-motion:reduce){.pic img{transition:none}article:hover .pic img{transform:none}}"
+
+/// One book as a visitor sees it.
+pub struct Card { pub at: str, pub title: str, pub line: str, pub form: SiteForm, pub picture: bool, pub pdf: str }
+pub struct Shelf { pub title: str, pub cards: Vec<Card> }
+
+priv fn card(c: Card) -> str {
+    let e = webrpc.escape(c.title)
+    let to = if c.form == .Pdf { "${c.at}/${webrpc.encode_path(c.pdf)}" } else { "${c.at}/" }
+    let out = "  <article>\n"
+    if c.picture { out.push("    <a class=\"pic\" target=\"_blank\" href=\"$to\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"${c.at}/_picture\" alt=\"\" width=\"1600\" height=\"960\"></a>\n") }
+    out.push("    <h3><a target=\"_blank\" href=\"$to\">$e</a></h3>\n")
+    if !c.line.is_empty() { out.push("    <p>${webrpc.escape(c.line)}</p>\n") }
+    out.push("    <p class=\"do\">")
+    if c.form != .Pdf { out.push("<a class=\"read\" target=\"_blank\" href=\"${c.at}/\" aria-label=\"Read $e (opens in a new tab)\">Read</a>") }
+    if c.form != .Html { out.push("<a target=\"_blank\" href=\"${c.at}/${webrpc.encode_path(c.pdf)}\" aria-label=\"$e as PDF (opens in a new tab)\">PDF</a>") }
+    out.push("</p>\n  </article>\n")
+    out
+}
+
+/// Links are relative, so the page works below any path.
+pub fn page(title: str, shelves: Vec<Shelf>) -> str {
+    let out = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>${webrpc.escape(title)}</title>\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"$ICON\">\n<style>\n$STYLE\n</style>\n</head>\n<body>\n<main>\n<h1>${webrpc.escape(title)}</h1>\n"
+    for s in shelves {
+        out.push("<section>\n<h2>${webrpc.escape(s.title)}</h2>\n<div class=\"books\">\n")
+        for c in s.cards { out.push(card(c)) }
+        out.push("</div>\n</section>\n")
+    }
+    out.push("</main>\n</body>\n</html>\n")
+    out
+}

@@ -1,0 +1,27 @@
+O:
+format = "hero.happ/1"
+name   = "publisher"
+id     = "hero.publisher"
+title  = "Publisher"
+line   = "Make web pages of your books: which books, in which sections, as page or PDF, and who may read them."
+stage  = "test"
+entry  = "views/main.hview"
+icon   = "book"
+group  = "Platform"
+core   = false
+tick   = true
+
+[needs]
+services   = ["blood_publisher"]
+rpc        = ["blood_publisher.sites.*", "blood_publisher.books.*", "blood_publisher.publish.*"]
+streams    = []
+flows      = []
+store_mb   = 1
+mutating   = true
+books      = false
+rents      = false
+privileged = false
+
+[limits]
+memory_mb      = 64
+fuel_per_event = 2000000000

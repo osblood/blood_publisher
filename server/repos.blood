@@ -1,0 +1,147 @@
+/// Keeps the repositories of published books up to date. One question to the Forge says what was
+/// pushed since the last time, whatever number of repositories we have; only those are pulled.
+///
+/// Others work in these checkouts too. So one with changes or commits that are not on the Forge is
+/// left as it is, and tried again the next time.
+namespace publisher.repos
+
+priv const FORGE: str = "forge.ourworld.tf"
+priv const PAGE: u64 = 50
+/// At most this many questions: after a long time off, the oldest changes wait for the next push.
+priv const PAGES: u64 = 10
+
+@derive(std.Json)
+pub struct Pushed { pub full_name: str, pub updated_at: str }
+
+@derive(std.Json)
+pub struct Answer { pub data: Vec<Pushed> }
+
+/// `since`: the newest push we know. `waiting`: pushed, and not pulled yet.
+pub struct Seen { pub since: str, pub waiting: Vec<str> }
+
+pub fn read_seen(text: str) -> Seen {
+    let lines = [l.clone() for l in text.split("\n") if !l.is_empty()]
+    Seen { since: if lines.len() > 0 { lines[0].clone() } else { "" }, waiting: [lines[i].clone() for i in 1..lines.len()] }
+}
+
+priv fn write_seen(s: Seen) -> str { "${s.since}\n${std.text.join(s.waiting, "\n")}\n" }
+
+/// Takes over what is new on this page of the Forge's list, newest first. True: the next page may
+/// have more. The times are UTC in one form, so their text sorts as they do.
+pub fn take(mut s: Seen, was: str, page: Vec<Pushed>) -> bool {
+    for r in page {
+        if std.text.cmp(r.updated_at, was) != .Greater { return false }
+        if std.text.cmp(r.updated_at, s.since) == .Greater { s.since = r.updated_at.clone() }
+        if !s.waiting.contains(r.full_name) { s.waiting.push(r.full_name.clone()) }
+    }
+    page.len() == PAGE
+}
+
+/// `owner/name` of the Forge, from the text of `.git/config`.
+pub fn origin_of(config: str) -> Option<str> {
+    for l in config.split("\n") {
+        let t = l.trim()
+        if !t.starts_with("url") { continue }
+        let at: Option<u64> = try t.find(FORGE)
+        let .Some(i) = at else { continue }
+        let name = t[i + FORGE.len() + 1..t.len()].clone()
+        return .Some(if name.ends_with(".git") { name[0..name.len() - 4].clone() } else { name })
+    }
+    .None
+}
+
+/// What a program says, or nothing when it fails.
+priv fn said(program: str, args: Vec<str>, cwd: str) -> Option<str> needs { std.sys.Process } {
+    let c = std.sys.command(program)
+    c.args = args.clone()
+    c.cwd = cwd.clone()
+    c.timeout_ns = 180_000_000_000
+    let out: Option<std.sys.Output> = try std.sys.Process.run(c)
+    if out is .Some(o) { .Some(o.stdout.trim()) } else { .None }
+}
+
+/// The token goes from lab to curl through a pipe: on a command line others could read it.
+priv fn ask_forge(path: str) -> Option<str> needs { std.sys.Process } {
+    let script = "printf 'header = \"Authorization: token %s\"\\n' \"$$(lab secrets get FORGE_TOKEN)\" | curl -sf -m 20 -K - \"$$1\""
+    said("sh", ["-c", script, "sh", "https://$FORGE/api/v1$path"], "")
+}
+
+priv fn pushed_page(page: u64) -> Option<Vec<Pushed>> needs { std.sys.Process } {
+    let .Some(text) = ask_forge("/repos/search?sort=updated&order=desc&limit=$PAGE&page=$page") else { return .None }
+    let a: Option<Answer> = try std.json.decode<Answer>(text)
+    if a is .Some(x) { .Some(x.data.clone()) } else { .None }
+}
+
+@derive(std.Json)
+priv struct Commit { id: str }
+
+@derive(std.Json)
+priv struct Branch { commit: Commit }
+
+/// A push to another branch changes nothing here. This is one small question, and a pull is many.
+priv fn is_newest(name: str, folder: str) -> bool needs { std.sys.Process } {
+    let .Some(branch) = said("git", ["branch", "--show-current"], folder) else { return false }
+    let .Some(text) = ask_forge("/repos/$name/branches/${webrpc.encode_path(branch)}") else { return false }
+    let b: Option<Branch> = try std.json.decode<Branch>(text)
+    b is .Some(x) && said("git", ["rev-parse", "HEAD"], folder) == .Some(x.commit.id.clone())
+}
+
+/// A checkout where a pull changes nothing that somebody has only here.
+priv fn is_clean(folder: str) -> bool needs { std.sys.Process } {
+    said("git", ["status", "--porcelain", "--untracked-files=no"], folder) == .Some("") && said("git", ["rev-list", "--count", "@{u}..HEAD"], folder) == .Some("0")
+}
+
+/// Asks the Forge, and pulls what was pushed of the repositories with published books. Gives their
+/// names. `.None`: the Forge gave no answer, or not a whole one; then nothing is forgotten.
+pub fn pull_changed(p: publisher.catalog.Places) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let file = "${p.data}/repos_seen"
+    let s = read_seen(std.sys.Fs.read_text(file) ?? "")
+    let was = s.since.clone()
+    let old = s.waiting.clone()
+    for n in 1..PAGES + 1 {
+        let .Some(page) = pushed_page(n) else { std.sys.Stdio.eprintln("$FORGE does not say which repositories changed"); return .None }
+        if !take(mut s, was, page) { break }
+    }
+    let pulled: Vec<str> = []
+    if s.waiting.len() > 0 {
+        let ours = checkouts(p)
+        // What is not ours is nothing to wait for.
+        s.waiting = [name.clone() for (name, _) in ours if s.waiting.contains(name)]
+        keep(file, s)
+        for (name, folder) in ours {
+            if !s.waiting.contains(name) { continue }
+            if !is_newest(name, folder) {
+                if !is_clean(folder) || said("lab", ["repo", "pull", name.clone(), "--no-commit"], folder) is .None {
+                    if !old.contains(name) { std.sys.Stdio.eprintln("$name has a newer version, and its folder has work that is not on the Forge, or cannot be pulled: left as it is") }
+                    continue
+                }
+                pulled.push(name.clone())
+            }
+            // Kept at each step: after a stop it goes on from here.
+            s.waiting = [w.clone() for w in s.waiting if w != name]
+            keep(file, s)
+        }
+    }
+    keep(file, s)
+    .Some(pulled)
+}
+
+priv fn keep(file: str, s: Seen) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.write_atomic(file, std.bytes.of_str(write_seen(s))) catch { e => std.sys.Stdio.eprintln("${e.path}: ${e.kind}: the next check asks for these repositories again") }
+}
+
+/// The repositories of which a book is published: their name on the Forge, and their folder.
+priv fn checkouts(p: publisher.catalog.Places) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out: Vec<(str, str)> = []
+    let last = ""
+    for f in publisher.catalog.scan(p) {
+        if f.collection.repo == last { continue }
+        let any = false
+        for b in f.books { if publisher.catalog.there(p.page_of(b)) { any = true } }
+        if !any { continue }
+        last = f.collection.repo.clone()
+        let folder = "${p.code}/$last"
+        if origin_of(std.sys.Fs.read_text("$folder/.git/config") ?? "") is .Some(name) { out.push((name.clone(), folder)) }
+    }
+    out
+}
