@@ -21,3 +21,12 @@ test "the name of a checkout on the Forge" {
     assert origin_of("\turl = ssh://git@forge.ourworld.tf/a/b\n") == .Some("a/b")
     assert origin_of("\turl = https://example.org/a/b.git\n") is .None
 }
+
+test "a refused book waits for new sources, or an hour" {
+    let x = publisher.publish.Publication { book: "r/a", state: .Failed, asked_at: rpcbin.Time { secs: 1000 } }
+    assert publisher.publish.in_vain(.Some(x.clone()), 900, 1300)
+    assert !publisher.publish.in_vain(.Some(x.clone()), 1000, 1300)
+    assert !publisher.publish.in_vain(.Some(x.clone()), 900, 4600)
+    assert !publisher.publish.in_vain(.Some(publisher.publish.Publication { state: .Done, ..x }), 900, 1300)
+    assert !publisher.publish.in_vain(.None, 900, 1300)
+}

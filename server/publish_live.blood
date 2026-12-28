@@ -36,10 +36,21 @@ priv fn unknown(book: str) -> rpcbin.Fault { rpcbin.declared(0, "there is no boo
 
 priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
 
+/// A book that hdocs refused is not made again from the same sources, except once an hour: the
+/// reason may have been outside the book.
+pub fn in_vain(last: Option<Publication>, changed_at: i64, t: i64) -> bool {
+    last is .Some(x) && x.state == .Failed && x.asked_at.secs > changed_at && t < x.asked_at.secs + 3600
+}
+
 /// Asks for each published book whose sources are newer.
 pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> u32 needs { std.sys.Fs, std.sys.Clock } {
     let n: u32 = 0
-    for b in publisher.catalog.all_books(p) { if b.stale { let _ = ask(line, b.id); n += 1 } }
+    let t = now().secs
+    for b in publisher.catalog.all_books(p) {
+        if !b.stale || in_vain(line.with { mut l => l.last.get_cloned(b.id) }, b.changed_at.secs, t) { continue }
+        let _ = ask(line, b.id)
+        n += 1
+    }
     n
 }
 
