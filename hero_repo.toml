@@ -26,6 +26,6 @@ dioxuswidgets = []
 dependencies = []
 
 [[services.binaries]]
-name = "blood_publisher"
+name = "hpub"
 server_args = ["--server"]
 description = "The server (--server) and the command line."

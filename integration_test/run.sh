@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name=blood_publisher
-bin=${PATH_BIN:-$HOME/hero/bin}/$name
+bin=${PATH_BIN:-$HOME/hero/bin}/hpub
 socket=${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/$name/rpc_bin.sock
 book=$PWD/docs/test_publisher_book
 id=
