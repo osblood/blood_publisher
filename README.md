@@ -6,13 +6,13 @@ loads the new version, where you were reading.
 
 ```sh
 make run                                  # build, install, start under hero_proc
-blood_publisher list                      # * published, ! older than its sources
+hpub list                      # * published, ! older than its sources
 cd ~/hero/code/my_repo/docs/my_manual
-blood_publisher publish .                 # make its page
+hpub publish .                 # make its page
 hdocs build . --format ebook              # tells the publisher by itself (--no-publish: not)
-blood_publisher pull                      # newer versions from the Forge, and make those books again
-blood_publisher schedule 5                # do that by itself every 5 minutes (so it starts); 0 is never
-blood_publisher sites                     # the pages with chosen books, and what is missing on them
+hpub pull                      # newer versions from the Forge, and make those books again
+hpub schedule 5                # do that by itself every 5 minutes (so it starts); 0 is never
+hpub sites                     # the pages with chosen books, and what is missing on them
 ```
 
 ## What is a book
@@ -44,7 +44,7 @@ PDF, or both. It has its own title and its own logins, and the look of the OurWo
 | `/<name>/<book>/<folder>.pdf` | its PDF, made each time the book is made |
 
 Make them in the app **Publisher** of the Navigator, or with the domain `sites`. The app is inside this
-program (`services/blood_publisher/happs/publisher`; `blood_publisher --meta` shows it), and the Navigator gets it from there. The app also works from another Hero:
+program (`services/blood_publisher/happs/publisher`; `hpub --meta` shows it), and the Navigator gets it from there. The app also works from another Hero:
 
 1. On the Hero of the publisher, give the router key of the other one access to the service `blood_publisher`
    (`access_grant_set` of hero_router, or its Remote page).
@@ -69,7 +69,7 @@ The page `/` has every book of this Hero. This Hero itself and its admins, alway
 | `ann:secret bob:other` | who has one of these logins (basic authentication) |
 | `open` | everybody who reaches it |
 
-It is read at the start: `blood_publisher --restart` after a change.
+It is read at the start: `hpub --restart` after a change.
 
 ## On the web
 
