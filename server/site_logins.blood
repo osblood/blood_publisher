@@ -55,6 +55,14 @@ pub fn drop_login(p: publisher.catalog.Places, site: Site, user: str) -> bool ne
     true
 }
 
+/// The name in the request, whether its password is right or not.
+pub fn user_of(ask: webrpc.Ask) -> str {
+    let .Some(h) = ask.header("authorization") else { return "" }
+    if h.len() < 6 || !std.text.eq_ignore_ascii_case(h[0..h.floor_char_boundary(6)], "basic ") { return "" }
+    let given = std.text.from_utf8_lossy(std.enc.base64_decode_vec(std.bytes.of_str(h[6..h.len()].trim()), .Standard) ?? [])
+    given[0..given.find(":") ?? 0].clone()
+}
+
 /// Whether the request has a login of this site.
 pub fn may_read(p: publisher.catalog.Places, site: Site, ask: webrpc.Ask) -> bool needs { std.sys.Fs } {
     let .Some(h) = ask.header("authorization") else { return false }

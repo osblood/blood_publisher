@@ -20,14 +20,14 @@ had_marker=0; [ -e docs/.collection_docs ] && had_marker=1
 mkdir -p "$book"
 [ $had_marker = 1 ] || touch docs/.collection_docs
 site=
-call() { # call METHOD PARAMS: as JSON through hero_router, as an app does it
+call() { # call METHOD PARAMS [DOMAIN]: as JSON through hero_router, as an app does it
     curl -s -m 20 --unix-socket "${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/hero_router/rpc.sock" -H 'content-type: application/json' \
-        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/$name/api/sites/rpc"
+        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/$name/api/${3:-sites}/rpc"
 }
 said() { # the result is this; else the whole answer is shown
     local got; got=$(cat); case $got in *"\"result\":$1"*) ;; *) echo "answer: $got" >&2; return 1 ;; esac
 }
-clean() { [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
+clean() { [ -z "${link:-}" ] || call link_delete "{\"sid\":\"$link\"}" links >/dev/null || true; [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
 printf '# One\n\nfirst words\n' > "$book/01_one.md"
@@ -86,6 +86,57 @@ call site_set "$(one "\"sid\":\"$site\"," "$id" html a_book)" >/dev/null
 "$bin" fetch /test_site/a_book/test_publisher_book.pdf >/dev/null 2>&1 && fail "a PDF is given that the site does not show"
 call site_set "$(one "" "../../etc" html a_book)" | grep -q '"error"' || fail "a site takes a book outside the code folder"
 call site_set "$(one "" "$id" html b_book)" | grep -q 'already used' || fail "two sites have one name"
+
+# Secret links: to the book, and to the whole site without its login. A visitor comes through a door of a proxy.
+visit() { # visit METHOD PATH [BODY]: the status, and on the next lines the headers
+    python3 - "$@" <<'P'
+import json, os, subprocess, sys
+body = sys.argv[3] if len(sys.argv) > 3 else ""
+req = {"method": sys.argv[1], "path": sys.argv[2], "body": list(body.encode()), "headers": [{"name": n, "value": v} for n, v in
+       (("x-hero-person", ""), ("x-forwarded-for", "81.82.7.12"), ("user-agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0"))]}
+sock = os.environ.get("PATH_SOCKETS", os.path.expanduser("~/hero/var/sockets")) + "/local/hero_router/rpc.sock"
+out = subprocess.run(["curl", "-s", "-m", "20", "--unix-socket", sock, "-H", "content-type: application/json", "-d", "@-", "http://local/local/blood_publisher/api/http/rpc"],
+                     input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "http_request", "params": {"req": req}}).encode(), capture_output=True).stdout
+r = json.loads(out)["result"]
+print(r["status"])
+for h in r["headers"]: print(h["name"] + ": " + h["value"])
+P
+}
+field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -1; }
+made=$(call link_make "{\"ask\":{\"count\":1,\"name\":\"test_ reader\",\"note\":\"\",\"tags\":[\"Test_\"],\"site\":\"\",\"book\":\"$id\",\"form\":\"html\"}}" links)
+token=$(printf '%s' "$made" | field token); link=$(printf '%s' "$made" | grep -o '"sid":"[^"]*"' | head -1 | cut -d'"' -f4)
+[ ${#token} = 26 ] && [ -n "$link" ] || fail "no link is made: $made"
+[ "$(visit GET "/v/$token/" | head -1)" = 200 ] || fail "a link does not open its book"
+visit GET "/v/$token/" | grep -qi '^referrer-policy: no-referrer' || fail "the address of a link goes to other sites"
+visit GET "/v/$token" | grep -q "^location: /v/$token/" || fail "a link without its slash does not lead on"
+"$bin" fetch "/v/$token/" 2>/dev/null | grep -F '_seen' >/dev/null || fail "the page of a link does not measure"
+"$bin" fetch "/$id.html" 2>/dev/null | grep -F '_seen' >/dev/null && fail "a page of the index measures"
+for bad in "/v/" "/v/$token/../x" "/v/$token/booklet.toml" "/v/aaaaaaaaaaaaaaaaaaaaaaaaaa/" "/v/${token%?}/" "/$id.html" "/test_site/"; do
+    [ "$(visit GET "$bad" | head -1)" != 200 ] || fail "$bad is open to a visitor"
+done
+beat='{"id":"0123456789abcdef0123456789abcdef","seconds":2,"source":"mail.example","place":"Europe/Brussels","language":"nl","parts":[{"title":"One","seconds":2}]}'
+[ "$(visit POST "/v/$token/_seen" "$beat" | head -1)" = 204 ] || fail "a view is not taken"
+[ "$(visit POST "/v/$token/_seen" "not json" | head -1)" = 400 ] || fail "nonsense is taken as a view"
+seen=$(call view_list "{\"filter\":{\"link\":\"$link\",\"days\":1,\"limit\":10}}" links)
+for want in '"seconds":2' 'Europe/Brussels' '81.82.7.x' 'Chrome, Windows' 'mail.example' '"title":"One"'; do printf '%s' "$seen" | grep -qF "$want" || fail "the view does not have $want: $seen"; done
+printf '%s' "$seen" | grep -qF '81.82.7.12' && fail "the whole address of a reader is kept"
+call view_totals "{\"filter\":{\"link\":\"$link\",\"days\":1,\"limit\":1}}" links | grep -q '"views":1' || fail "the view is not counted"
+whole=$(call link_make "{\"ask\":{\"count\":1,\"name\":\"test_ site\",\"note\":\"\",\"tags\":[],\"site\":\"$site\",\"book\":\"\",\"form\":\"html\"}}" links)
+wtoken=$(printf '%s' "$whole" | field token); wlink=$(printf '%s' "$whole" | grep -o '"sid":"[^"]*"' | head -1 | cut -d'"' -f4)
+[ "$(visit GET "/test_site/" | head -1)" = 401 ] || fail "the site does not ask for its login"
+[ "$(visit GET "/v/$wtoken/" | head -1)" = 200 ] || fail "a link to a site does not open it"
+[ "$(visit GET "/v/$wtoken/a_book/" | head -1)" = 200 ] || fail "a book of the site is not open through its link"
+visit GET "/v/$wtoken/a_book" | grep -q "^location: /v/$wtoken/a_book/" || fail "a link to a site leads out of itself"
+call link_delete "{\"sid\":\"$wlink\"}" links | said true || fail "the link to the site is not deleted"
+[ "$(visit GET "/v/$wtoken/" | head -1)" = 404 ] || fail "a deleted link still opens"
+row="\"sid\":\"$link\",\"token\":\"$token\",\"tags\":[],\"book\":\"$id\",\"form\":\"html\""
+call link_set "{\"data\":{$row,\"enabled\":false}}" links >/dev/null
+[ "$(visit GET "/v/$token/" | head -1)" = 404 ] || fail "a link that is off still opens"
+call link_set "{\"data\":{$row,\"enabled\":true,\"ends_at\":1700000000}}" links >/dev/null
+[ "$(visit GET "/v/$token/" | head -1)" = 404 ] || fail "a link that is over still opens"
+call link_delete "{\"sid\":\"$link\"}" links | said true || fail "the link is not deleted"
+call view_list "{\"filter\":{\"link\":\"$link\",\"days\":1,\"limit\":10}}" links | grep -qF '"result":[]' || fail "the views of a deleted link are kept"
+link=
 
 "$bin" --restart >/dev/null
 "$bin" fetch /test_site/ 2>/dev/null | grep "test_ site" >/dev/null || fail "the site is gone after a restart"

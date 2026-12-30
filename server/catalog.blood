@@ -1,6 +1,6 @@
 /// Which books there are: a walk over the code folder, each time it is asked.
 ///
-/// `<code>/<repo>` or `<code>/<owner>/<repo>`; in a repo at most two folders deep for the marker
+/// `<code>/<repo>` or `<code>/<owner>/<repo>`; in a repo at most three folders deep for the marker
 /// `.collection_docs`; a book is a folder in there with a `booklet.toml`. Names with `.` or `_`
 /// in front are skipped everywhere. A collection may have others in it.
 namespace publisher.catalog
@@ -18,6 +18,8 @@ pub fn Places.page_of(p: Places, book: str) -> str { "${p.data}/books/$book.html
 /// A PDF is only made of a book that a site shows as one: then `pdf_wanted/<id>` is there.
 pub fn Places.pdf_of(p: Places, book: str) -> str { "${p.data}/pdf/$book.pdf" }
 pub fn Places.pdf_mark(p: Places, book: str) -> str { "${p.data}/pdf_wanted/$book" }
+/// The page with the script that measures reading: what a site and a link give.
+pub fn Places.reader_of(p: Places, book: str) -> str { "${p.data}/reader/$book.html" }
 pub fn Places.stamp_of(p: Places, book: str) -> str { "${p.data}/made/$book" }
 
 pub struct Found { pub collection: publisher.books.Collection, pub books: Vec<str> }
@@ -25,7 +27,8 @@ pub struct Found { pub collection: publisher.books.Collection, pub books: Vec<st
 priv const MARKER: str = ".collection_docs"
 /// Folders between the code folder and a repository.
 priv const OWNERS: u64 = 2
-priv const IN_REPO: u64 = 2
+/// `leads/<lead>/docs`.
+priv const IN_REPO: u64 = 3
 priv const IN_BOOK: u64 = 8
 
 priv fn skipped(name: str) -> bool { name.starts_with(".") || name.starts_with("_") || name == "target" || name == "node_modules" || name == "vendor" }

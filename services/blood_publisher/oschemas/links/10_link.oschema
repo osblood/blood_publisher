@@ -1,0 +1,17 @@
+# blood_publisher.links — secret addresses that open one book or a whole site without a login, and who read what
+
+LinkForm = "html" | "pdf"  # what a link to one book opens
+
+# Link [rootobject]
+# <publisher>/v/<token>/ opens one book, or a whole site as its own readers see it. Who has the address may read.
+Link = {
+  token:    str @nonblank @index @unique  # 26 characters, made by link_make; not to be guessed
+  name?:    str                           # who it is for, or what
+  note?:    str
+  tags:     [str]                         # small letters
+  site?:    str                           # sites.Site sid; a link has this one, or book
+  book?:    str                           # books.Book.id
+  form:     LinkForm = "html"             # only with book
+  enabled:  bool @index                   # false=404
+  ends_at?: otime                         # from then on 404
+}

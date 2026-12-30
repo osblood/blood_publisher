@@ -26,7 +26,7 @@ priv const OWN: str = "
 priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() } }
 
 /// How many methods are ours; those of the library come after them.
-priv const OURS: u64 = 30
+priv const OURS: u64 = 50
 
 priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place }
@@ -40,21 +40,21 @@ priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.M
                 provide {
                     publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line),
                     publisher.sites.SitesApi.Live(p, line), publisher.sites.SitesRows.Stored,
+                    publisher.links.LinksApi.Live(p, line), publisher.links.LinksRows.Stored,
                 } { rpc_dispatch(index, who, params)? }
             }
             publisher.sites.forget_logins(p)?
+            publisher.links.forget_views()?
             return answer
         }
-        let sites = store.all<publisher.sites.Site>()?
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Books(p, who_reads, sites) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_dispatch(index - OURS, who, params)? } }
+            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_dispatch(index - OURS, who, params)? }
         }
     }
     fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
         if index < OURS { return rpcbin.no_stream()? }
-        let sites = store.all<publisher.sites.Site>()?
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Books(p, who_reads, sites) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.rpc_follow(index - OURS, who, query)? } }
+            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_follow(index - OURS, who, query)? }
         }
     }
 }
@@ -86,6 +86,7 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
             let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
             for i in 0..WORKERS { tasks.push_linear(fork { publisher.publish.work(p, line, i) }) }
             tasks.push_linear(fork { publisher.publish.keep_time(p, line) })
+            tasks.push_linear(fork { publisher.measure.tend(p) })
             tasks.push_linear(fork { store.keep_on_disk() })
             let code = provide { App(p, who_reads, line, held) } { rpcbin.serve_until_told(server, bus, watch) }
             for t in move tasks { std.tasks.Task.cancel(move t) }
@@ -124,6 +125,8 @@ priv fn serve(about: command_line.About) -> u8
         provide { sql.sqlite.Open("${p.data}/$NAME.sqlite", readers: 4), store.Place.Is(NAME, 0) } {
             store.make_tables()?
             publisher.sites.open_rows()?
+            publisher.links.open_rows()?
+            publisher.views.make_tables()?
             attend(server, p, who_reads)?
         }
     } catch {

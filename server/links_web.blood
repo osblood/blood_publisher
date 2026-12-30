@@ -1,0 +1,52 @@
+/// What `/v/<token>/` answers. A link that is off, over or not there is one and the same: not found.
+namespace publisher.links
+
+/// No site can have this name.
+pub const AT: str = "v"
+
+/// The link that a path names, when it is open now.
+pub fn at_path(path: str) -> Option<Link> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if !path.starts_with("/$AT/") { return .None }
+    let rest = path[AT.len() + 2..path.len()].clone()
+    let token = rest[0..rest.find("/") ?? rest.len()].clone()
+    let .Some(l) = of_token(token)? else { return .None }
+    if is_open(l, std.time.wall_ns() / 1_000_000_000) { .Some(l) } else { .None }
+}
+
+/// `link`: that of `at_path`. `rest`: what comes after `/v/`. `count`: whether this reader is counted.
+pub fn answer(p: publisher.catalog.Places, sites: Vec<publisher.sites.Site>, link: Option<Link>, rest: Option<str>, ask: webrpc.Ask, count: bool, notes: view std.sync.Mutex<Vec<publisher.views.Note>>) -> webrpc.Reply needs { std.sys.Fs } {
+    let r = if link is .Some(l) { opened(p, sites, l, rest ?? "", ask, count, notes) } else { webrpc.not_found() }
+    // The address is the key: a page that is reached from here must not see it, and no search engine keeps it.
+    r.headers.push(webrpc.header("referrer-policy", "no-referrer"))
+    r.headers.push(webrpc.header("x-robots-tag", "noindex, nofollow"))
+    r
+}
+
+priv fn opened(p: publisher.catalog.Places, sites: Vec<publisher.sites.Site>, l: Link, rest: str, ask: webrpc.Ask, count: bool, notes: view std.sync.Mutex<Vec<publisher.views.Note>>) -> webrpc.Reply needs { std.sys.Fs } {
+    let i: Option<u64> = try rest.find("/")
+    let token = l.token.clone()
+    let below = if i is .Some(n) { rest[n + 1..rest.len()].clone() } else { return webrpc.redirect("/$AT/$token/") }
+    let sid = (l.sid ?? "").clone()
+    if l.site is .Some(want) {
+        for s in sites {
+            if s.sid == .Some(want.clone()) && s.enabled { return publisher.sites.answer(p, s, .Some(below), ask, publisher.sites.Way { base: "/$AT/$token", link: sid, count }, notes) }
+        }
+        return webrpc.not_found()
+    }
+    let book = (l.book ?? "").clone()
+    let .Some(a) = publisher.catalog.about(p, book) else { return webrpc.not_found() }
+    let spot = publisher.views.Spot { link: sid, book: book.clone(), title: a.title.clone() }
+    if below == "_seen" { return publisher.views.beat(ask, spot, count, notes) }
+    if ask.method != "GET" && ask.method != "HEAD" { return webrpc.read_only() }
+    if below == "_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.SITE_NEWS) } else { webrpc.read_only() } }
+    let pdf = "${webrpc.encode_path(std.path.file_name(book) ?? "book")}.pdf"
+    let made = if l.form == .Pdf { p.pdf_of(book) } else { p.page_of(book) }
+    if (below.is_empty() || below == pdf) && !publisher.catalog.there(made) { return webrpc.text(503, "This is being made. Please try again in a minute.") }
+    if below.is_empty() && l.form == .Pdf { return webrpc.redirect("/$AT/$token/$pdf") }
+    if below.is_empty() { return publisher.sites.page_for_readers(p, ask, book, "/$AT/$token/_events") }
+    if below == pdf && l.form == .Pdf {
+        publisher.views.pdf_opened(ask, spot, count, notes)
+        return publisher.sites.pdf_for_readers(p, ask, book)
+    }
+    webrpc.not_found()
+}

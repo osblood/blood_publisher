@@ -50,6 +50,7 @@ impl store.Rules for Site {
             }
         }
         if !is_name(x.name) { fail no("name: `${x.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
+        if x.name == publisher.links.AT { fail no("name: `${x.name}` is where the secret links are") }
         let seen: Vec<str> = []
         for s in x.sections {
             if store.is_blank(s.title) { fail no("sections.title: must not be blank") }

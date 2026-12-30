@@ -3,7 +3,7 @@ format = "hero.happ/1"
 name   = "publisher"
 id     = "hero.publisher"
 title  = "Publisher"
-line   = "Make web pages of your books: which books, in which sections, as page or PDF, and who may read them."
+line   = "Make web pages of your books, give them to people with a secret link or a login, and see who reads what."
 stage  = "test"
 entry  = "views/main.hview"
 icon   = "book"
@@ -13,7 +13,7 @@ tick   = true
 
 [needs]
 services   = ["blood_publisher"]
-rpc        = ["blood_publisher.sites.*", "blood_publisher.books.*", "blood_publisher.publish.*"]
+rpc        = ["blood_publisher.sites.*", "blood_publisher.books.*", "blood_publisher.publish.*", "blood_publisher.links.*"]
 streams    = []
 flows      = []
 store_mb   = 1

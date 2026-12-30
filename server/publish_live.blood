@@ -95,7 +95,7 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
         try {
             if !std.sys.Fs.exists(page)? { return false }
             std.sys.Fs.remove(page)?
-            for f in ["$page.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+            for f in ["$page.gz", p.reader_of(id), "${p.reader_of(id)}.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
         } catch { e => fail failed(e) }
         true
     }
@@ -192,6 +192,14 @@ priv fn pack(page: str, work: str) needs { std.sys.Fs, std.sys.Process } fails {
     std.sys.Fs.rename(work, "$page.gz")?
 }
 
+/// The same page with the script that measures reading, and that one compressed.
+pub fn for_readers(p: publisher.catalog.Places, id: str, work: str) needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError } {
+    let to = p.reader_of(id)
+    std.sys.Fs.make_dir_all(std.path.parent(to) ?? p.data)?
+    std.sys.Fs.write_atomic(to, std.bytes.of_str(publisher.measure.with_script(std.text.from_utf8_lossy(std.sys.Fs.read(p.page_of(id))?))))?
+    pack(to, "$work.gz")?
+}
+
 /// A book of which only the result is here: `ready.html`, and `ready.pdf`, in its folder.
 priv fn take_ready(book: str, work: str, pdf: bool) needs { std.sys.Fs } fails { Failed, std.sys.IoError } {
     std.sys.Fs.write_atomic("$work/book-ebook.html", std.sys.Fs.read("$book/ready.html")?)?
@@ -239,6 +247,7 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
         std.sys.Fs.rename(made, page)?
     }
     if changed || !std.sys.Fs.exists("$page.gz")? { pack(page, "$work/book.gz")? }
+    if changed || !std.sys.Fs.exists("${p.reader_of(id)}.gz")? { for_readers(p, id, "$work/reader")? }
     let stamp = p.stamp_of(id)
     std.sys.Fs.make_dir_all(std.path.parent(stamp) ?? p.data)?
     std.sys.Fs.write_atomic(stamp, std.bytes.of_str("$began\n"))?

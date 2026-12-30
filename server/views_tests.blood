@@ -1,0 +1,48 @@
+namespace publisher.views
+
+priv fn sent(id: str, seconds: u64, chapter: str) -> Beat { Beat { id: id.clone(), seconds, source: "mail.example", place: "Europe/Brussels", parts: [BeatPart { title: chapter.clone(), seconds }] } }
+priv fn the(link: str) -> publisher.links.ViewFilter { publisher.links.ViewFilter { link: .Some(link.clone()) } }
+
+test "what is kept of a device and an address" {
+    assert net_of("81.82.7.12") == "81.82.7.x" && net_of("2a02:1810:abc:1::7, 10.0.0.1") == "2a02:1810:abc:x" && net_of("") == "" && net_of("nonsense") == ""
+    assert device_of("Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/130.0 Safari/537.36 Edg/130.0") == "Edge, Windows"
+    assert device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18 Safari/604") == "Safari, iPhone"
+    assert device_of("x") == "Unknown" && is_robot("WhatsApp/2.23") && is_robot("") && !is_robot("Mozilla/5.0 Chrome/130.0")
+    assert cut("aé", 2) == "a" && is_id("0123456789abcdef0123456789abcdef") && !is_id("0123456789ABCDEF0123456789abcdef") && !is_id("a")
+}
+
+test "views are counted once, and never longer than the time that went by" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        make_tables()?
+        let a = "00000000000000000000000000000001"
+        let at = Spot { link: "0a01", book: "r/a", title: "A" }
+        assert keep(sent(a, 2, "One"), at, "1.2.3.x", "Firefox", 1000)?
+        assert keep(sent(a, 30, "One"), at, "1.2.3.x", "Firefox", 1030)?
+        // An older message that comes late takes nothing away, and a boast is cut.
+        assert keep(sent(a, 15, "One"), at, "1.2.3.x", "Firefox", 1031)?
+        let one = list(the("0a01"), 1031)?
+        assert one.len() == 1 && one[0].seconds == 30 && one[0].parts[0].title == "One" && one[0].parts[0].seconds == 30 && one[0].source == .Some("mail.example") && one[0].started_at.secs == 998
+        assert keep(sent(a, 80_000, "Two"), at, "1.2.3.x", "Firefox", 1040)?
+        assert list(the("0a01"), 1040)?[0].seconds == 47
+        // The same id at another link is refused, and changes nothing.
+        assert keep(sent(a, 40, "One"), Spot { link: "0b01", ..at.clone() }, "1.2.3.x", "Firefox", 1041)? == false
+        assert keep(sent("00000000000000000000000000000002", 9, "One"), at, "1.2.3.x", "Firefox", 2000)?
+        assert keep(sent("00000000000000000000000000000003", 9, "One"), Spot { link: "0b01", ..at.clone() }, "9.2.3.x", "Safari", 2000)?
+        let t = totals(the("0a01"), 2000)?
+        assert t.views == 2 && t.visitors == 1 && t.seconds == 56 && t.days.len() == 1 && t.days[0].name == "1970-01-01" && t.places[0].name == "Europe/Brussels"
+        assert uses()?.len() == 2 && uses()?[0].views == 2
+        assert totals(the("nope"), 2000)?.views == 0
+        // Outside the days that were asked for.
+        assert totals(the("0a01"), 90 * 86_400)?.views == 0
+        forget_gone(["0b01"])?
+        assert uses()?.len() == 1 && uses()?[0].link == "0b01"
+        drop_old(KEEP_SECS + 5000)?
+        assert uses()?.len() == 0
+    }
+}
+
+test "the script goes in a page" {
+    assert publisher.measure.with_script("<body>x</body></html>") == "<body>x${publisher.measure.SCRIPT}</body></html>"
+    assert publisher.measure.with_script("x") == "x${publisher.measure.SCRIPT}"
+    assert publisher.measure.SCRIPT.contains("https?:$$/.test") && !publisher.measure.SCRIPT.contains("cookie")
+}

@@ -1,0 +1,74 @@
+LinkAsk = {
+  count:    u32 = 1   # this many links to the same place, at most 200
+  name?:    str       # more than one: a number is put behind it
+  note?:    str
+  tags:     [str]
+  site?:    str       # sites.Site sid
+  book?:    str       # books.Book.id
+  form:     LinkForm = "html"
+  ends_at?: otime
+}
+
+# How much a link was used. One that was never opened is not in the list.
+LinkUse = {
+  link:     str    # Link sid
+  views:    u32
+  visitors: u32    # different ones, as far as can be told without a cookie
+  seconds:  u64    # really reading: page in sight, and a sign of life in the last minute
+  last_at:  otime
+}
+
+ViewPart = {
+  title:   str  # chapter
+  seconds: u64
+}
+
+# One opening of one page or PDF. Of a PDF only that it was opened is known.
+View = {
+  id:         str
+  link?:      str         # Link sid; ?=came to a site by its own address
+  site?:      str         # Site name
+  book?:      str         # Book id; ?=the front page of the site
+  title:      str         # of the page
+  form:       LinkForm
+  user?:      str         # login of the site
+  started_at: otime
+  last_at:    otime
+  seconds:    u64
+  source?:    str         # host of the page with the link that was followed; ?=typed, mail or chat
+  place?:     str         # time zone of the device: Europe/Brussels
+  language?:  str
+  device:     str         # "Chrome, Windows"
+  net?:       str         # address without its last part: 81.82.7.x
+  parts:      [ViewPart]  # longest first
+}
+
+ViewFilter = {
+  link?:  str
+  site?:  str         # Site name; also what came through a link to it
+  days:   u32 = 30    # 0=all
+  limit:  u32 = 200   # at most 1000
+}
+
+ViewCount = {
+  name:    str
+  views:   u32
+  seconds: u64
+}
+
+ViewTotals = {
+  views:    u32
+  visitors: u32
+  seconds:  u64
+  days:     [ViewCount]  # 2027-01-31, oldest first; a day without views is left out
+  pages:    [ViewCount]  # these, most time or views first, at most 20
+  parts:    [ViewCount]  # "book: chapter"
+  sources:  [ViewCount]
+  places:   [ViewCount]
+  devices:  [ViewCount]
+}
+
+# -32000
+LinkNotFound = {
+  message: str
+}

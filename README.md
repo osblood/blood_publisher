@@ -26,7 +26,7 @@ read all books. Build with `--no-publish` when that is not wanted, or take it aw
 ## What is a book
 
 A folder with a `booklet.toml` in a collection: a folder with the marker `.collection_docs`, at
-most two folders deep in a Git repository. A repository is a folder in the code folder, or one deeper:
+most three folders deep in a Git repository. A repository is a folder in the code folder, or one deeper:
 `<repo>` or `<owner>/<repo>`. A collection may be inside another. The walk is made each time. Names that
 start with `.` or `_` are skipped, and so are `target`, `node_modules` and `vendor`.
 
@@ -65,6 +65,29 @@ program (`services/blood_publisher/happs/publisher`; `hpub --meta` shows it), an
 2. On your machine: open Publisher in the Navigator and choose that Hero.
 
 A router with that access may do everything here: give it only to who manages the sites.
+
+## Secret links
+
+A link opens one book, or a whole site, without a login: `https://<publisher>/v/<token>/`. The token has 130 random
+bits, so nobody can guess it. Who has the address can read, also when it is passed on.
+
+- Make one or many at once in the app **Publisher** (*New link*), or with `link_make` of the domain `links`.
+- A link may have a name, a description, tags, and a last day. They are only for you.
+- Turn it off, let it end, or delete it: the address then answers "not found", as if it never was there.
+- A link to a site shows all its books, and stays in its own address. The site keeps its login for everybody else.
+- Say once at which address people reach this publisher (`address_set`, or *Change* in the app).
+
+## Who read what
+
+The pages of a site and of a link say how long they are read. *Who read what* in the app shows for a link, a site or
+everything: views, different readers, time per chapter, time zone, device, and the site that brought them.
+
+- A second counts when the page is in sight and there was a sign of life in the last minute.
+- Not counted: this Hero and its admins on it, and programs such as those that make the preview in a chat.
+- Of a PDF only the opening is known.
+- Kept for 13 months, here and nowhere else: the address of a reader without its last part, the kind of device, the time
+  zone. No cookie, and nothing on the device of the reader. Deleting a link deletes its views.
+- A link with a name says who read. Tell people when the law where they live asks for it.
 
 ## New versions from the Forge
 
@@ -106,6 +129,7 @@ curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock http://x/api/
 | `books` | find and list the books and their collections |
 | `publish` | make, take away and refresh pages; pull the repositories; the schedule |
 | `sites` | the pages with chosen books, and who may read them |
+| `links` | secret links to a book or a site, and who read what |
 | `http` | the web site itself, as a web server over binary RPC |
 
 They are in `services/blood_publisher/oschemas`. Pages are in `~/hero/var/blood_publisher/books`.

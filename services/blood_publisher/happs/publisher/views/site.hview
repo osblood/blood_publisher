@@ -96,6 +96,8 @@ Column gap=4 padding=5
     PageHead (title == "" ? "Site" : title) sub=("/" + name + "/")
         Button "All sites" icon="arrow-left"
             on click: go main
+        Button "Who read it" icon="bar-chart"
+            on click: go readers(link="", site=name)
         Button (save.running ? "Saving…" : "Save") tone=primary disabled=(not dirty or save.running or f_name.trim() == "" or title.trim() == "")
             on click: save()
     LoadError of=sites title="Could not read the site" method="blood_publisher.sites.site_list_full" retry=true

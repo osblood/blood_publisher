@@ -1,0 +1,37 @@
+/// The script that says how long a page is read, and what of it. It is put in the pages of a site and
+/// of a link, never in those of `/`. It keeps nothing on the device of the reader: no cookie either.
+namespace publisher.measure
+
+/// A second counts when the page is in sight and there was a sign of life in the last minute. It tells
+/// the total so far each time, so a message that is lost does no harm.
+pub const SCRIPT: str = "<script>(function(){if(!navigator.sendBeacon||!window.crypto||!/^https?:$$/.test(location.protocol))return;var id=\"\",a=new Uint8Array(16);crypto.getRandomValues(a);for(var i=0;i<16;i++)id+=(256+a[i]).toString(16).slice(1);var at=location.pathname.replace(/[^\\/]*$$/,\"_seen\"),n=0,sent=0,parts={},life=Date.now(),from=\"\",zone=\"\";try{var u=new URL(document.referrer);if(u.host!==location.host)from=u.host}catch(e){}try{zone=Intl.DateTimeFormat().resolvedOptions().timeZone||\"\"}catch(e){}[\"pointermove\",\"pointerdown\",\"keydown\",\"wheel\",\"scroll\",\"touchstart\"].forEach(function(k){addEventListener(k,function(){life=Date.now()},{capture:true,passive:true})});function send(){if(n===sent)return;sent=n;var p=[];for(var t in parts)p.push({title:t,seconds:parts[t]});navigator.sendBeacon(at,JSON.stringify({id:id,seconds:n,source:from,place:zone,language:navigator.language||\"\",parts:p}))}setInterval(function(){if(document.hidden||Date.now()-life>60000)return;n++;var e=document.querySelector(\".doc-page.active\"),t=e&&e.getAttribute(\"data-title\");if(t)parts[t]=(parts[t]||0)+1;if(n===2||n%15===0)send()},1000);document.addEventListener(\"visibilitychange\",function(){if(document.hidden)send();else life=Date.now()});addEventListener(\"pagehide\",send)})()</script>"
+
+/// Before the end of the body. A page without one gets it at its own end.
+pub fn with_script(page: str) -> str {
+    let i: Option<u64> = try page.rfind("</body>")
+    if i is .Some(i) { "${page[0..i]}$SCRIPT${page[i..page.len()]}" } else { "$page$SCRIPT" }
+}
+
+/// Says which script is in the pages for readers.
+priv fn mark() -> str { std.enc.hex_str(std.hash.blake3(std.bytes.of_str(SCRIPT))) }
+
+/// Beside the server: gives every page that has none its copy for readers, and all of them a new one after
+/// a change of the script. And once an hour it throws away what is too old to keep.
+pub fn tend(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, sql.Db } {
+    let stamp = "${p.data}/reader.version"
+    let same = (std.sys.Fs.read_text(stamp) ?? "") == mark()
+    for b in publisher.catalog.all_books(p) {
+        if b.url is .None || (same && publisher.catalog.there("${p.reader_of(b.id)}.gz")) { continue }
+        publisher.publish.for_readers(p, b.id, "${p.data}/reader.work") catch {
+            publisher.publish.Failed { why } => std.sys.Stdio.eprintln("${b.id}: $why"),
+            std.sys.IoError { kind, path } => std.sys.Stdio.eprintln("$path: $kind"),
+        }
+        if (try std.tasks.sleep(std.time.millis(1))) is .Err(_) { return }
+    }
+    std.sys.Fs.write_atomic(stamp, std.bytes.of_str(mark())) ?? ()
+    let last: i64 = 0
+    while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
+        let t = std.time.wall_ns() / 1_000_000_000
+        if t >= last + 3600 { last = t; publisher.views.drop_old(t) catch { e => std.sys.Stdio.eprintln("old views: $e") } }
+    }
+}

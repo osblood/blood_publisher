@@ -37,17 +37,18 @@ priv fn first_of(path: str) -> (str, Option<str>) {
     if i is .Some(i) { (rest[0..i].clone(), .Some(rest[i + 1..rest.len()].clone())) } else { (rest, .None) }
 }
 
-/// `sites`: all of them, read for this request.
-pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<publisher.sites.Site>): webrpc.Site needs { std.sys.Fs, rpcbin.Caller } {
+/// `sites`: all of them, read for this request. `link`: the open one that its path names. `notes`: what is to be written down.
+pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<publisher.sites.Site>, link: Option<publisher.links.Link>, notes: std.sync.Mutex<Vec<publisher.views.Note>>): webrpc.Site needs { std.sys.Fs, rpcbin.Caller } {
     fn answer(ask: webrpc.Ask) -> webrpc.Reply fails { rpcbin.Fault } {
         // A site has its own readers. One that is off is for others as if it were not there.
         if ask.path.starts_with("/") && ask.path.len() > 1 {
             let (name, rest) = first_of(ask.path)
             let ours = is_ours(ask, rpcbin.Caller.who())
+            if name == publisher.links.AT { return publisher.links.answer(p, sites, link, rest, ask, !ours, notes) }
             for site in sites {
                 if site.name != name || !(ours || site.enabled) { continue }
                 if !ours && !site.open && !publisher.sites.may_read(p, site, ask) { return webrpc.ask_login(site.title.replace("\"", "'")) }
-                return publisher.sites.answer(p, site, rest, ask)
+                return publisher.sites.answer(p, site, rest, ask, publisher.sites.Way { base: "/$name", user: if site.open { "" } else { publisher.sites.user_of(ask) }, count: !ours }, notes)
             }
         }
         if refusal(ask, readers, rpcbin.Caller.who()) is .Some(no) { return no }
@@ -55,6 +56,34 @@ pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<p
         if ask.path == "/" && (ask.method == "GET" || ask.method == "HEAD") { return index(publisher.catalog.all_books(p)) }
         webrpc.files([webrpc.Mount { at: "/", folder: p.site(), listing: true, headers: [webrpc.header(MARK, "1"), webrpc.header("x-content-type-options", "nosniff")] }], ask)
     }
+}
+
+/// The web server with a database around it: the site itself has none, as its answers may be made side by side.
+pub layer Site.Web(p: publisher.catalog.Places, readers: Readers, held: std.sync.Mutex<webrpc.http.Held>): webrpc.http.HttpApi
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio, rpcbin.Caller, sql.Db, store.Place }
+{
+    fn http_request(req: webrpc.http.Request) -> webrpc.http.Response fails { rpcbin.Fault } {
+        let sites = store.all<publisher.sites.Site>()?
+        let link = publisher.links.at_path(req.path)?
+        let notes = std.sync.Mutex.new(Vec.new<publisher.views.Note>())
+        let r: Result<webrpc.http.Response, rpcbin.Fault> = try { with_site(p, readers, sites, link, held, notes, req)? }
+        // A view that cannot be kept is no reason to refuse the page.
+        publisher.views.write_down(std.sync.Mutex.into_inner(move notes)) catch { e => std.sys.Stdio.eprintln("a view is not kept: $e") }
+        r?
+    }
+    fn http_read(req: webrpc.http.BodyRead) -> webrpc.http.BodyPart fails { rpcbin.Fault } { provide { Site.None } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_read(req)? } } }
+    fn http_upload(part: webrpc.http.UploadPart) -> str fails { rpcbin.Fault } { provide { Site.None } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_upload(part)? } } }
+    fn http_drop(id: str) -> bool fails { rpcbin.Fault } { provide { Site.None } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_drop(id)? } } }
+    fn http_follow(follow: str) -> rpcbin.Follow fails { rpcbin.Fault } { provide { Site.None } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_follow(follow)? } } }
+}
+
+/// For the calls that only go on with an answer.
+priv layer Site.None: webrpc.Site { fn answer(ask: webrpc.Ask) -> webrpc.Reply fails { rpcbin.Fault } { webrpc.not_found() } }
+
+priv fn with_site(p: publisher.catalog.Places, readers: Readers, sites: Vec<publisher.sites.Site>, link: Option<publisher.links.Link>, held: view std.sync.Mutex<webrpc.http.Held>, notes: view std.sync.Mutex<Vec<publisher.views.Note>>, req: webrpc.http.Request) -> webrpc.http.Response
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault }
+{
+    provide { Site.Books(p, readers, sites, link, notes) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_request(req)? } }
 }
 
 /// All books by repository; one that is not published has no link.

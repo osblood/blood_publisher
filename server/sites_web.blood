@@ -32,11 +32,25 @@ priv fn shelves(p: publisher.catalog.Places, site: Site) -> Vec<Shelf> needs { s
     out
 }
 
-/// `rest`: what comes after `/<name>/`.
-pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: webrpc.Ask) -> webrpc.Reply needs { std.sys.Fs } {
-    if ask.method != "GET" && ask.method != "HEAD" { return webrpc.read_only() }
+/// How a reader came in: at the address of the site itself, or through a link to it.
+pub struct Way { pub base: str, pub link: str = "", pub user: str = "", pub count: bool = false }
+
+/// The page of a book. Until its copy for readers is made they get the plain one.
+pub fn page_for_readers(p: publisher.catalog.Places, ask: webrpc.Ask, book: str, news: str) -> webrpc.Reply needs { std.sys.Fs } {
+    let folder = if publisher.catalog.there(p.reader_of(book)) { "${p.data}/reader" } else { p.site() }
+    one_file(ask, folder, "$book.html", [plain("x-hero-publisher", news)])
+}
+
+pub fn pdf_for_readers(p: publisher.catalog.Places, ask: webrpc.Ask, book: str) -> webrpc.Reply needs { std.sys.Fs } { one_file(ask, "${p.data}/pdf", "$book.pdf", []) }
+
+/// `rest`: what comes after `<base>/`.
+pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: webrpc.Ask, way: Way, notes: view std.sync.Mutex<Vec<publisher.views.Note>>) -> webrpc.Reply needs { std.sys.Fs } {
+    let spot = publisher.views.Spot { link: way.link.clone(), site: site.name.clone(), title: site.title.clone(), login: way.user.clone() }
+    if rest == .Some("_seen") { return publisher.views.beat(ask, spot, way.count, notes) }
+    let seen = ask.method == "POST" && (rest ?? "").ends_with("/_seen")
+    if !seen && ask.method != "GET" && ask.method != "HEAD" { return webrpc.read_only() }
     // The links on the page are relative: they need the slash.
-    let .Some(below) = rest else { return webrpc.redirect("/${site.name}/") }
+    let .Some(below) = rest else { return webrpc.redirect("${way.base}/") }
     if below.is_empty() {
         let r = webrpc.html(page(site.title, shelves(p, site)))
         r.headers.push(plain("cache-control", "no-cache"))
@@ -53,9 +67,12 @@ pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: w
     for s in site.sections {
         for b in s.books {
             if b.at() != at { continue }
-            if i is .None { return webrpc.redirect("/${site.name}/$at/") }
-            if file.is_empty() && b.form != .Pdf { return one_file(ask, p.site(), "${b.book}.html", [plain("x-hero-publisher", "/${site.name}/_events")]) }
-            if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { return one_file(ask, "${p.data}/pdf", "${b.book}.pdf", []) }
+            if i is .None { return webrpc.redirect("${way.base}/$at/") }
+            let title = if b.title is .Some(t) { t.clone() } else if publisher.catalog.about(p, b.book) is .Some(a) { a.title.clone() } else { at.clone() }
+            let here = publisher.views.Spot { book: b.book.clone(), title, ..spot.clone() }
+            if file == "_seen" { return publisher.views.beat(ask, here, way.count, notes) }
+            if file.is_empty() && b.form != .Pdf { return page_for_readers(p, ask, b.book, "${way.base}/_events") }
+            if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { publisher.views.pdf_opened(ask, here, way.count, notes); return pdf_for_readers(p, ask, b.book) }
             if file == "_picture" && picture_of(b, true) is .Some(f) {
                 // An svg opened by itself could run code: not here.
                 return one_file(ask, "${p.code}/${b.book}", f, [plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")])

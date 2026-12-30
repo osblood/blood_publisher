@@ -1,0 +1,74 @@
+/// The domain `links`: what is not made from its schema.
+namespace publisher.links
+
+priv const MAKE_MOST: u32 = 200
+
+priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
+
+/// The link of this token.
+pub fn of_token(token: str) -> Option<Link> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if !is_token(token) { return .None }
+    let all = store.having<Link>([store.word_cell("token", token)])?
+    if all.len() > 0 { .Some(all[0].clone()) } else { .None }
+}
+
+pub fn is_open(l: Link, t: i64) -> bool { l.enabled && (if l.ends_at is .Some(e) { t < e.secs } else { true }) }
+
+/// `https://books.example.com`, without what comes after it.
+pub fn plain_address(said: str) -> Option<str> {
+    let x = said.trim()
+    while x.ends_with("/") { x = x[0..x.len() - 1].clone() }
+    if x.is_empty() { return .Some("") }
+    if !(x.starts_with("https://") || x.starts_with("http://")) || x.len() > 300 || x.ends_with(":") { return .None }
+    for c in x.chars() { if c <= 32 || c == 34 || c == 39 || c == 60 || c == 62 || c == 63 || c == 35 { return .None } }
+    .Some(x)
+}
+
+/// The views of a deleted link go too.
+pub fn forget_views() needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let there = store.sids<Link>()?
+    publisher.views.forget_gone(there) catch { e => fail store.broken(e) }
+}
+
+priv fn ready(p: publisher.catalog.Places, line: view std.sync.Mutex<publisher.publish.Line>, book: str, form: LinkForm) needs { std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(b) = publisher.catalog.find(p, book) else { fail store.refused("book: there is no book `$book`") }
+    if form == .Pdf { publisher.catalog.want_pdf(p, book) catch { e => fail failed(e) } }
+    if b.stale || b.url is .None || (form == .Pdf && !publisher.catalog.there(p.pdf_of(book))) { let _ = publisher.publish.ask(line, book) }
+}
+
+pub layer LinksApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): LinksApi needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    fn link_make(ask: LinkAsk) -> std.Vec<Link> fails { rpcbin.Fault } {
+        if ask.count == 0 || ask.count > MAKE_MOST { fail store.refused("count: from 1 to $MAKE_MOST") }
+        if ask.site is .Some(s) && !store.is_blank(s) && !store.exists<publisher.sites.Site>(s)? { fail store.refused("site: there is no site `$s`") }
+        let out: Vec<Link> = []
+        for i in 0..ask.count {
+            let token = new_token() catch { std.os.Errno { .. } => fail rpcbin.Fault { status: 1, code: -32603, text: "there are no random numbers" } }
+            let name = if ask.name is .Some(n) && !store.is_blank(n) && ask.count > 1 { Option.Some("${n.trim()} ${i + 1}") } else { ask.name.clone() }
+            let l = Link { token, name, note: ask.note.clone(), tags: ask.tags.clone(), site: ask.site.clone(), book: ask.book.clone(), form: ask.form, enabled: true, ends_at: ask.ends_at }
+            // The first one shows whether they are allowed; then its book is made.
+            store.Rules.before(mut l)?
+            if i == 0 && l.book is .Some(b) { ready(p, line, b, l.form)? }
+            out.push(store.put<Link>(l)?)
+        }
+        out
+    }
+
+    fn link_uses() -> std.Vec<LinkUse> fails { rpcbin.Fault } { publisher.views.uses() catch { e => fail store.broken(e) } }
+
+    fn view_list(filter: ViewFilter) -> std.Vec<View> fails { rpcbin.Fault } { publisher.views.list(filter, std.time.wall_ns() / 1_000_000_000) catch { e => fail store.broken(e) } }
+
+    fn view_totals(filter: ViewFilter) -> ViewTotals fails { rpcbin.Fault } { publisher.views.totals(filter, std.time.wall_ns() / 1_000_000_000) catch { e => fail store.broken(e) } }
+
+    fn view_forget(link: str) -> u32 fails { rpcbin.Fault } {
+        if !store.exists<Link>(link)? { fail rpcbin.declared(0, "there is no link `$link`", .None) }
+        (publisher.views.forget(link) catch { e => fail store.broken(e) }).to_u32()
+    }
+
+    fn address_set(address: str) -> str fails { rpcbin.Fault } {
+        let .Some(x) = plain_address(address) else { fail store.refused("address: must look like https://books.example.com") }
+        try { std.sys.Fs.write_atomic("${p.data}/address", std.bytes.of_str("$x\n"))? } catch { e => fail failed(e) }
+        x
+    }
+
+    fn address_get() -> str fails { rpcbin.Fault } { (std.sys.Fs.read_text("${p.data}/address") ?? "").trim() }
+}

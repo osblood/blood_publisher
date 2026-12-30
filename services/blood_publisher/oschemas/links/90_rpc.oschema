@@ -1,0 +1,12 @@
+service LinksApi {
+  version:     "1.0.0"
+  description: "Secret links to a book or a site, and who read what, how long, and from where"
+
+  link_make(ask: LinkAsk)           -> [Link]                       # with their tokens; makes the page of a book when it is not there; ASYNC
+  link_uses()                       -> [LinkUse]        @readonly
+  view_list(filter: ViewFilter)     -> [View]           @readonly   # newest first
+  view_totals(filter: ViewFilter)   -> ViewTotals       @readonly
+  view_forget(link: str)            -> u32 error: LinkNotFound      # deletes the views of a link; how many
+  address_set(address: str)         -> str                          # https://books.example.com: what stands before /v/<token>/ in a link that is shown
+  address_get()                     -> str              @readonly   # ""=not set
+}

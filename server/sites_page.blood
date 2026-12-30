@@ -32,6 +32,6 @@ pub fn page(title: str, shelves: Vec<Shelf>) -> str {
         for c in s.cards { out.push(card(c)) }
         out.push("</div>\n</section>\n")
     }
-    out.push("</main>\n</body>\n</html>\n")
+    out.push("</main>\n${publisher.measure.SCRIPT}\n</body>\n</html>\n")
     out
 }

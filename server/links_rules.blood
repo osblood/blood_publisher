@@ -1,0 +1,54 @@
+/// The rules of `links` that its schema cannot say.
+namespace publisher.links
+
+/// Signs that nobody mixes up when a link is read aloud: no 0, 1, 8 or 9.
+priv const SIGNS: str = "abcdefghijklmnopqrstuvwxyz234567"
+/// 5 bits each: 130 bits.
+priv const TOKEN_LEN: u64 = 26
+
+/// Also looked at before a visitor's word goes to the store.
+pub fn is_token(s: str) -> bool {
+    if s.len() != TOKEN_LEN { return false }
+    for c in s.chars() { if !((c >= 97 && c <= 122) || (c >= 50 && c <= 55)) { return false } }
+    true
+}
+
+/// `bytes`: random, one for each sign.
+priv fn token_of(bytes: Vec<u8>) -> str {
+    let out = ""
+    for b in bytes {
+        let i = b.to_u64() % 32
+        out.push(SIGNS[i..i + 1].clone())
+    }
+    out
+}
+
+pub fn new_token() -> str needs { std.sys.Random } fails { std.os.Errno } { token_of(std.sys.Random.bytes(TOKEN_LEN)?) }
+
+priv fn said(x: Option<str>) -> Option<str> { if x is .Some(t) && !store.is_blank(t) { .Some(t.trim()) } else { .None } }
+
+/// Small letters, each once, none empty.
+priv fn plain_tags(all: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in all {
+        let x = std.text.ascii_lower_str(t.trim())
+        if !x.is_empty() && !out.contains(x) { out.push(x) }
+    }
+    out
+}
+
+impl store.Rules for Link {
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        x.name = said(x.name)
+        x.note = said(x.note)
+        x.site = said(x.site)
+        x.book = said(x.book)
+        // A form sends "never" as 0.
+        if x.ends_at is .Some(e) && e.secs == 0 { x.ends_at = .None }
+        x.tags = plain_tags(x.tags)
+        if !is_token(x.token) { fail store.refused("token: is made by link_make, 26 characters a-z and 2-7") }
+        if x.site is .Some(_) && x.book is .Some(_) { fail store.refused("site, book: a link opens one of them, not both") }
+        if x.site is .None && x.book is .None { fail store.refused("site, book: say what the link opens") }
+        if x.book is .Some(b) && !publisher.sites.is_inside(b) { fail store.refused("book: `$b` is not the id of a book") }
+    }
+}

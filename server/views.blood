@@ -1,0 +1,254 @@
+/// Who read what. Two tables of our own, not rows of the store: they are many, and only counted.
+/// Kept of a reader: the address without its last part, the kind of device, and its time zone.
+namespace publisher.views
+
+priv const TABLES: str = "
+CREATE TABLE IF NOT EXISTS seen (
+    id       TEXT PRIMARY KEY,
+    link     TEXT NOT NULL,
+    site     TEXT NOT NULL,
+    book     TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    form     TEXT NOT NULL,
+    login    TEXT NOT NULL,
+    started  INTEGER NOT NULL,
+    last     INTEGER NOT NULL,
+    seconds  INTEGER NOT NULL,
+    source   TEXT NOT NULL,
+    place    TEXT NOT NULL,
+    language TEXT NOT NULL,
+    device   TEXT NOT NULL,
+    net      TEXT NOT NULL,
+    reader   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS seen_started ON seen (started);
+CREATE INDEX IF NOT EXISTS seen_link ON seen (link, started);
+CREATE TABLE IF NOT EXISTS seen_part (
+    id      TEXT NOT NULL,
+    title   TEXT NOT NULL,
+    seconds INTEGER NOT NULL,
+    PRIMARY KEY (id, title)
+) WITHOUT ROWID;
+"
+
+pub fn make_tables() needs { sql.Db } fails { sql.Error } { sql.exec_script(TABLES)? }
+
+/// What is read, and through which way in.
+pub struct Spot { pub link: str = "", pub site: str = "", pub book: str = "", pub title: str = "", pub login: str = "" }
+
+@derive(std.Json) priv struct BeatPart { priv title: str = "", priv seconds: u64 = 0 }
+/// What the script in the page sends: anybody can send anything.
+@derive(std.Json) priv struct Beat { priv id: str = "", priv seconds: u64 = 0, priv source: str = "", priv place: str = "", priv language: str = "", priv parts: Vec<BeatPart> = [] }
+
+priv const BODY_MOST: u64 = 65536
+priv const PARTS_MOST: u64 = 300
+/// New views in a minute, of all readers together. More is not reading.
+priv const NEW_MOST: i64 = 600
+/// 13 months.
+priv const KEEP_SECS: i64 = 34_214_400
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+/// One line of at most `most` bytes.
+pub fn cut(s: str, most: u64) -> str {
+    let t = s.replace("\n", " ").replace("\t", " ").trim()
+    if t.len() <= most { t } else { t[0..t.floor_char_boundary(most)].clone() }
+}
+
+priv fn is_id(s: str) -> bool {
+    if s.len() != 32 { return false }
+    for c in s.chars() { if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false } }
+    true
+}
+
+/// `81.82.7.12` is `81.82.7.x`, and of an IPv6 address the first three groups stay.
+pub fn net_of(said: str) -> str {
+    let one = [x.trim().clone() for x in said.split(",")][0].clone()
+    if one.contains(":") {
+        let g = [x.clone() for x in one.split(":")]
+        let out: Vec<str> = []
+        for i in 0..g.len() { if i < 3 && !g[i].is_empty() { out.push(g[i].clone()) } else { break } }
+        return if out.len() == 0 { "" } else { cut("${std.text.join(out, ":")}:x", 40) }
+    }
+    let g = [x.clone() for x in one.split(".")]
+    if g.len() == 4 { cut("${g[0]}.${g[1]}.${g[2]}.x", 40) } else { "" }
+}
+
+priv fn first_in(low: str, pairs: Vec<(str, str)>) -> str {
+    for (sign, name) in pairs { if low.contains(sign) { return name.clone() } }
+    ""
+}
+
+/// `Chrome, Windows`. Each browser also names those it looks like, so the order counts.
+pub fn device_of(agent: str) -> str {
+    let low = std.text.ascii_lower_str(agent)
+    let system = first_in(low, [("iphone", "iPhone"), ("ipad", "iPad"), ("android", "Android"), ("windows", "Windows"), ("mac os", "Mac"), ("cros", "ChromeOS"), ("linux", "Linux")])
+    let browser = first_in(low, [("edg", "Edge"), ("opr/", "Opera"), ("samsungbrowser", "Samsung"), ("firefox", "Firefox"), ("fxios", "Firefox"), ("chrome", "Chrome"), ("crios", "Chrome"), ("safari", "Safari")])
+    if system.is_empty() && browser.is_empty() { "Unknown" } else if system.is_empty() { browser } else if browser.is_empty() { system } else { "$browser, $system" }
+}
+
+/// Programs that look at a link by themselves, such as those that make the preview in a chat.
+pub fn is_robot(agent: str) -> bool {
+    let low = std.text.ascii_lower_str(agent)
+    if low.is_empty() { return true }
+    let signs: Vec<str> = ["bot", "crawl", "spider", "preview", "facebookexternalhit", "whatsapp", "slack", "skype", "curl/", "wget", "python", "headless"]
+    for s in signs { if low.contains(s) { return true } }
+    false
+}
+
+/// The same for the same device at the same place, as well as that can be told.
+priv fn reader_of(net: str, agent: str) -> str { std.enc.hex_str(std.hash.blake3(std.bytes.of_str("$net\n$agent")))[0..16].clone() }
+
+@derive(sql.Row, std.Copy) priv struct Known { priv started: i64 }
+
+priv fn done(status: u16) -> webrpc.Reply { webrpc.Reply { status, headers: [webrpc.header("cache-control", "no-store")], body: .Bytes { all: [] } } }
+
+/// What the web side saw. It has no database: who called it writes this down after the answer.
+pub struct Note { priv beat: Beat, priv spot: Spot, priv pdf: bool, priv net: str, priv agent: str }
+
+/// A message of the script. `count`: false for this Hero itself and its admins.
+pub fn beat(ask: webrpc.Ask, spot: Spot, count: bool, notes: view std.sync.Mutex<Vec<Note>>) -> webrpc.Reply {
+    if ask.method != "POST" { return webrpc.not_found() }
+    if ask.body.len() > BODY_MOST { return done(413) }
+    let b = std.json.decode_bytes<Beat>(ask.body) catch { std.json.Bad { .. } => return done(400) }
+    if !is_id(b.id) { return done(400) }
+    let agent = ask.header("user-agent") ?? ""
+    if count && !is_robot(agent) {
+        let one = Note { beat: b, spot: spot.clone(), pdf: false, net: net_of(ask.header("x-forwarded-for") ?? ""), agent }
+        notes.with { mut all => all.push(one.clone()) }
+    }
+    done(204)
+}
+
+/// A PDF was opened.
+pub fn pdf_opened(ask: webrpc.Ask, spot: Spot, count: bool, notes: view std.sync.Mutex<Vec<Note>>) {
+    let agent = ask.header("user-agent") ?? ""
+    if !count || ask.method != "GET" || is_robot(agent) { return }
+    if ask.header("range") is .Some(r) && !r.starts_with("bytes=0-") { return }
+    let language = [x.clone() for x in (ask.header("accept-language") ?? "").split(",")][0].clone()
+    let one = Note { beat: Beat { language }, spot: spot.clone(), pdf: true, net: net_of(ask.header("x-forwarded-for") ?? ""), agent }
+    notes.with { mut all => all.push(one.clone()) }
+}
+
+pub fn write_down(all: Vec<Note>) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let t = now()
+    for n in all { if n.pdf { keep_pdf(n, t)? } else { let _ = keep(n.beat, n.spot, n.net, n.agent, t)? } }
+}
+
+/// False: it was not kept, as there are too many or the id is of another page.
+priv fn keep(b: Beat, s: Spot, net: str, agent: str, t: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    // What a page says of its time cannot be more than the time that went by.
+    let said = if b.seconds > 86_400 { 86_400 } else { b.seconds.to_i64() }
+    let old = sql"SELECT started FROM seen WHERE id = ${b.id} AND link = ${s.link} AND site = ${s.site} AND book = ${s.book}".query_opt<Known>()?
+    let most: i64 = 0
+    if old is .Some(o) {
+        most = if said < t - o.started + 5 { said } else { t - o.started + 5 }
+        let _ = sql"UPDATE seen SET last = $t, seconds = max(seconds, $most) WHERE id = ${b.id}".exec()?
+    } else {
+        if sql"SELECT count(*) FROM seen WHERE started > ${t - 60}".scalar<i64>()? >= NEW_MOST { return false }
+        most = if said < 60 { said } else { 60 }
+        // An id that is there for another page is not overwritten.
+        let n = sql"INSERT OR IGNORE INTO seen (id, link, site, book, title, form, login, started, last, seconds, source, place, language, device, net, reader)
+            VALUES (${b.id}, ${s.link}, ${s.site}, ${s.book}, ${cut(s.title, 200)}, 'html', ${cut(s.login, 100)}, ${t - most}, $t, $most, ${cut(b.source, 200)}, ${cut(b.place, 60)}, ${cut(b.language, 20)}, ${device_of(agent)}, $net, ${reader_of(net, agent)})".exec()?
+        if n == 0 { return false }
+    }
+    let n: u64 = 0
+    for x in b.parts {
+        n += 1
+        if n > PARTS_MOST { break }
+        let secs = if x.seconds > most.to_u64() { most } else { x.seconds.to_i64() }
+        let title = cut(x.title, 200)
+        if secs == 0 || title.is_empty() { continue }
+        let _ = sql"INSERT INTO seen_part (id, title, seconds) VALUES (${b.id}, $title, $secs) ON CONFLICT (id, title) DO UPDATE SET seconds = max(seconds, excluded.seconds)".exec()?
+    }
+    true
+}
+
+/// A viewer asks for a PDF in many parts: once in ten minutes counts.
+priv fn keep_pdf(n: Note, t: i64) needs { sql.Db } fails { sql.Error } {
+    let s = n.spot.clone()
+    let reader = reader_of(n.net, n.agent)
+    let id = std.enc.hex_str(std.hash.blake3(std.bytes.of_str("$reader\n${s.link}\n${s.site}\n${s.book}\n$t")))[0..32].clone()
+    if sql"SELECT count(*) FROM seen WHERE reader = $reader AND link = ${s.link} AND site = ${s.site} AND book = ${s.book} AND form = 'pdf' AND started > ${t - 600}".scalar<i64>()? > 0 { return }
+    if sql"SELECT count(*) FROM seen WHERE started > ${t - 60}".scalar<i64>()? >= NEW_MOST { return }
+    let _ = sql"INSERT OR IGNORE INTO seen (id, link, site, book, title, form, login, started, last, seconds, source, place, language, device, net, reader)
+        VALUES ($id, ${s.link}, ${s.site}, ${s.book}, ${cut(s.title, 200)}, 'pdf', ${cut(s.login, 100)}, $t, $t, 0, '', '', ${cut(n.beat.language, 20)}, ${device_of(n.agent)}, ${n.net}, $reader)".exec()?
+}
+
+pub fn drop_old(t: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM seen WHERE started < ${t - KEEP_SECS}".exec()?
+    let _ = sql"DELETE FROM seen_part WHERE id NOT IN (SELECT id FROM seen)".exec()?
+}
+
+pub fn forget(link: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM seen_part WHERE id IN (SELECT id FROM seen WHERE link = $link)".exec()?
+    sql"DELETE FROM seen WHERE link = $link".exec()?
+}
+
+@derive(sql.Row) priv struct Word { priv name: str }
+
+/// The views of a deleted link go too.
+pub fn forget_gone(there: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    for w in sql"SELECT DISTINCT link AS name FROM seen WHERE link <> ''".query_as<Word>()? { if !there.contains(w.name) { let _ = forget(w.name)? } }
+}
+
+// ── what an admin sees ──────────────────────────────────────────────────────
+
+@derive(sql.Row) priv struct Use { priv link: str, priv views: i64, priv visitors: i64, priv seconds: i64, priv last: i64 }
+
+pub fn uses() -> Vec<publisher.links.LinkUse> needs { sql.Db } fails { sql.Error } {
+    [publisher.links.LinkUse { link: u.link.clone(), views: u.views.to_u32(), visitors: u.visitors.to_u32(), seconds: u.seconds.to_u64(), last_at: rpcbin.Time { secs: u.last } }
+        for u in sql"SELECT link, count(*) AS views, count(DISTINCT reader) AS visitors, sum(seconds) AS seconds, max(last) AS last FROM seen WHERE link <> '' GROUP BY link ORDER BY link".query_as<Use>()?]
+}
+
+@derive(sql.Row) priv struct Row { priv id: str, priv link: str, priv site: str, priv book: str, priv title: str, priv form: str, priv login: str, priv started: i64, priv last: i64, priv seconds: i64, priv source: str, priv place: str, priv language: str, priv device: str, priv net: str }
+@derive(sql.Row) priv struct Part { priv title: str, priv seconds: i64 }
+@derive(sql.Row) priv struct Count { priv name: str, priv views: i64, priv seconds: i64 }
+
+priv fn some(x: str) -> Option<str> { if x.is_empty() { .None } else { .Some(x.clone()) } }
+
+/// The rows of a filter as the condition of a query.
+priv struct Range { link: str, site: str, since: i64 }
+
+priv fn range_of(f: publisher.links.ViewFilter, t: i64) -> Range {
+    Range { link: (f.link ?? "").clone(), site: (f.site ?? "").clone(), since: if f.days == 0 { 0 } else { t - f.days.to_i64() * 86_400 } }
+}
+
+pub fn list(f: publisher.links.ViewFilter, t: i64) -> Vec<publisher.links.View> needs { sql.Db } fails { sql.Error } {
+    let r = range_of(f, t)
+    let most: i64 = if f.limit > 1000 { 1000 } else { f.limit.to_i64() }
+    let out: Vec<publisher.links.View> = []
+    for x in sql"SELECT id, link, site, book, title, form, login, started, last, seconds, source, place, language, device, net FROM seen WHERE (${r.link} = '' OR link = ${r.link}) AND (${r.site} = '' OR site = ${r.site}) AND started >= ${r.since} ORDER BY started DESC, id LIMIT $most".query_as<Row>()? {
+        let parts = [publisher.links.ViewPart { title: p.title.clone(), seconds: p.seconds.to_u64() } for p in sql"SELECT title, seconds FROM seen_part WHERE id = ${x.id} ORDER BY seconds DESC, title".query_as<Part>()?]
+        out.push(publisher.links.View {
+            id: x.id.clone(), link: some(x.link), site: some(x.site), book: some(x.book), title: x.title.clone(), form: if x.form == "pdf" { .Pdf } else { .Html }, user: some(x.login),
+            started_at: rpcbin.Time { secs: x.started }, last_at: rpcbin.Time { secs: x.last }, seconds: x.seconds.to_u64(),
+            source: some(x.source), place: some(x.place), language: some(x.language), device: x.device.clone(), net: some(x.net), parts,
+        })
+    }
+    out
+}
+
+/// `what`: a column or an expression of ours, never a word of a caller.
+priv fn count_by(what: str, r: Range, order: str, most: i64) -> Vec<publisher.links.ViewCount> needs { sql.Db } fails { sql.Error } {
+    [publisher.links.ViewCount { name: c.name.clone(), views: c.views.to_u32(), seconds: c.seconds.to_u64() }
+        for c in sql"SELECT ${sql.frag(what)} AS name, count(*) AS views, sum(seconds) AS seconds FROM seen WHERE (${r.link} = '' OR link = ${r.link}) AND (${r.site} = '' OR site = ${r.site}) AND started >= ${r.since} GROUP BY 1 ORDER BY ${sql.frag(order)} LIMIT $most".query_as<Count>()?]
+}
+
+@derive(sql.Row, std.Copy) priv struct Sum { priv views: i64, priv visitors: i64, priv seconds: i64 }
+
+pub fn totals(f: publisher.links.ViewFilter, t: i64) -> publisher.links.ViewTotals needs { sql.Db } fails { sql.Error } {
+    let r = range_of(f, t)
+    let all = sql"SELECT count(*) AS views, count(DISTINCT reader) AS visitors, coalesce(sum(seconds), 0) AS seconds FROM seen WHERE (${r.link} = '' OR link = ${r.link}) AND (${r.site} = '' OR site = ${r.site}) AND started >= ${r.since}".query_one<Sum>()?
+    let parts = [publisher.links.ViewCount { name: c.name.clone(), views: c.views.to_u32(), seconds: c.seconds.to_u64() }
+        for c in sql"SELECT s.title || ': ' || p.title AS name, count(*) AS views, sum(p.seconds) AS seconds FROM seen_part p JOIN seen s ON s.id = p.id WHERE (${r.link} = '' OR s.link = ${r.link}) AND (${r.site} = '' OR s.site = ${r.site}) AND s.started >= ${r.since} GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT 20".query_as<Count>()?]
+    publisher.links.ViewTotals {
+        views: all.views.to_u32(), visitors: all.visitors.to_u32(), seconds: all.seconds.to_u64(),
+        days: count_by("date(started, 'unixepoch')", r, "1", 400)?,
+        pages: count_by("title", r, "3 DESC, 2 DESC, 1", 20)?,
+        parts,
+        sources: count_by("source", r, "2 DESC, 1", 20)?,
+        places: count_by("place", r, "2 DESC, 1", 20)?,
+        devices: count_by("device", r, "2 DESC, 1", 20)?,
+    }
+}

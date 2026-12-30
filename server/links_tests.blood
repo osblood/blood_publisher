@@ -1,0 +1,36 @@
+/// The rules of links, and the counting of views, on a database in memory.
+namespace publisher.links
+
+priv fn a_link(book: Option<str>, site: Option<str>) -> Link { Link { token: "abcdefghijklmnopqrstuvwxyz", book: book.clone(), site: site.clone(), enabled: true } }
+priv fn refused(x: Link) -> bool { let y = x.clone(); if (try store.Rules.before(mut y)) is .Err(_) { true } else { false } }
+
+test "a token is long, and only one that we could have made counts" {
+    provide { std.sys.Random.Live } {
+        let a = new_token()?
+        assert is_token(a) && a.len() == 26 && a != new_token()?
+    }
+    assert token_of([0, 31, 32, 255]) == "a7a7"
+    for bad in ["", "a", "abcdefghijklmnopqrstuvwxy", "abcdefghijklmnopqrstuvwxyzz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxy1", "abcdefghijklmnopqrstuvwx/."] { assert !is_token(bad) }
+}
+
+test "a link opens one thing" {
+    assert !refused(a_link(.Some("r/docs/a"), .None)) && !refused(a_link(.None, .Some("0p01")))
+    assert refused(a_link(.None, .None)) && refused(a_link(.Some("r/a"), .Some("0p01"))) && refused(a_link(.Some("../etc"), .None)) && refused(a_link(.Some(" "), .None))
+    assert refused(Link { token: "short", ..a_link(.Some("r/a"), .None) })
+    let x = Link { tags: [" VIP ", "vip", "", "Texas"], name: .Some(" "), ends_at: .Some(rpcbin.Time { secs: 0 }), ..a_link(.Some("r/a"), .None) }
+    store.Rules.before(mut x)?
+    assert x.tags == ["vip", "texas"] && x.name is .None && x.ends_at is .None
+}
+
+test "off or over is closed" {
+    let l = a_link(.Some("r/a"), .None)
+    assert is_open(l, 100)
+    assert !is_open(Link { enabled: false, ..l.clone() }, 100)
+    let ends = Link { ends_at: .Some(rpcbin.Time { secs: 100 }), ..l.clone() }
+    assert is_open(ends, 99) && !is_open(ends, 100)
+}
+
+test "the address before a link" {
+    assert plain_address(" https://a.b/ ") == .Some("https://a.b") && plain_address("") == .Some("")
+    for bad in ["a.b", "javascript:alert(1)", "https://a b", "https://a.b/?x", "https://\"", "https://"] { assert plain_address(bad) is .None }
+}
