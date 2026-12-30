@@ -8,7 +8,7 @@ status      = "construction"
 tags        = []
 
 [[programs]]
-name = "blood_publisher"
+name = "hpub"
 kind = "daemon"
 dir  = "server"
 line = "The server (--server) and the command line."

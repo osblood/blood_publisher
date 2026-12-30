@@ -5,22 +5,36 @@ open book follows its sources: build it again anywhere on this Hero and the page
 loads the new version, where you were reading.
 
 ```sh
-make run                                  # build, install, start under hero_proc
-hpub list                      # * published, ! older than its sources
+make run                        # build, install, start under hero_proc
+hpub list                       # * published, ! older than its sources
 cd ~/hero/code/my_repo/docs/my_manual
-hpub publish .                 # make its page
-hdocs build . --format ebook              # tells the publisher by itself (--no-publish: not)
-hpub pull                      # newer versions from the Forge, and make those books again
-hpub schedule 5                # do that by itself every 5 minutes (so it starts); 0 is never
-hpub sites                     # the pages with chosen books, and what is missing on them
+hpub publish .                  # make its page
+hdocs build . --format ebook    # tells the publisher by itself (--no-publish: not)
+hpub remove .                   # take its page away; the sources stay
+hpub refresh                    # make those books again whose sources are newer
+hpub pull                       # newer versions from the Forge, and refresh
+hpub schedule 5                 # do that by itself every 5 minutes (so it starts); 0 is never
+hpub sites                      # the pages with chosen books, and what is missing on them
 ```
+
+`hpub --help` has all commands. The program is `hpub`, also in hero_proc; the service, its socket and its
+data keep the name `blood_publisher`.
+
+**`hdocs build` also publishes a book that was not published before.** It is then on the page `/`, for who may
+read all books. Build with `--no-publish` when that is not wanted, or take it away with `hpub remove`.
 
 ## What is a book
 
 A folder with a `booklet.toml` in a collection: a folder with the marker `.collection_docs`, at
-most two folders deep in a Git repository of the code folder. A collection may be inside another. The walk is made each time. Names that
-start with `.` or `_` are skipped. The one-file HTML ebook is made, and a PDF when a site shows one. A book that `hdocs`
-refuses keeps its last page, and `publication_get` says what is wrong with it.
+most two folders deep in a Git repository. A repository is a folder in the code folder, or one deeper:
+`<repo>` or `<owner>/<repo>`. A collection may be inside another. The walk is made each time. Names that
+start with `.` or `_` are skipped, and so are `target`, `node_modules` and `vendor`.
+
+The one-file HTML ebook is made. A PDF is first made when a site that shows one is published (`site_publish`).
+After that it is made each time the book is made, also when no site shows it any more; `hpub remove` ends that.
+
+A book that `hdocs` refuses keeps its last page, and `publication_get` says what is wrong with it, until the
+service restarts. It is tried again when its sources change, and else once an hour.
 
 A folder with a `ready.html` (and `ready.pdf`, when a site shows one) is a finished book, of which the
 sources are elsewhere. It is shown as it is; `booklet.toml` then only has its `title` and `subtitle`.
@@ -56,8 +70,9 @@ A router with that access may do everything here: give it only to who manages th
 
 Every 5 minutes one question to the Forge says which repositories were pushed to. Of those with
 published books it compares the newest commit, pulls when it differs, and makes the books again
-whose sources changed. An open page then loads the new version. **A folder with changes or commits
-that are not on the Forge is left as it is**, and looked at again the next time; the log says so.
+whose sources changed. An open page then loads the new version. **A folder with changed files or commits
+that are not on the Forge is left as it is**, and looked at again the next time; the log says so once. New files
+that were never added to Git do not count: then it is pulled.
 
 ## Who may read all books
 
@@ -74,11 +89,14 @@ It is read at the start: `hpub --restart` after a change.
 ## On the web
 
 The service has no port. [hero_proxy](https://forge.ourworld.tf/lhumina_code/hero_proxy) puts a name
-and a certificate on it, on this machine or on another Hero:
+and a certificate on it, on this machine or on another Hero. On the
+machine of hero_proxy, as its admin:
 
 ```sh
-hero_proxy_rpc domain_add '{"params":{"domain":"books.example.com","target_type":"http_rpc",
-  "target":"blood_publisher","https_redirect":true}}'      # or "<hero>/blood_publisher"
+# target: "blood_publisher", or "<hero>/blood_publisher" for one on another Hero
+curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock http://x/api/proxy/rpc \
+  -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"domain_add","params":{"params":
+  {"domain":"books.example.com","target_type":"http_rpc","target":"blood_publisher","https_redirect":true}}}'
 ```
 
 ## The contracts
@@ -96,5 +114,8 @@ The web server over binary RPC is the library `webrpc` of `blood_lib`.
 
 ## Work on it
 
-`make check` and `make happ-check` before a push; `make run && make test-integration` tests the running service with a small
-book of its own, which it takes away again.
+`make check` and `make happ-check` before a push. The screens are in `happs` (hero_navigator) and `happs2` (the Blood
+Navigator); `make happ-check` only looks at `happs`.
+
+`make run && make test-integration` tests the running service with a small book of its own, which it takes
+away again.
