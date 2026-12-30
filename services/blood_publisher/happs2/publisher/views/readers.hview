@@ -94,7 +94,7 @@ Column gap=4 padding=5
             Column gap=4
                 Grid columns=4 gap=3
                     StatCard "Views" value=string(t.views)
-                    StatCard "Different readers" value=string(t.visitors) hint="Same device at the same place counts once"
+                    StatCard "Different readers" value=string(t.visitors) hint="By place and device"
                     StatCard "Time read" value=spent(t.seconds)
                     StatCard "Per view" value=(t.views == 0 ? "0 s" : spent(t.seconds / t.views))
                 Chart t.days x="name" y="views" kind="bar" height=180 title="Views per day" empty="No views in these days"

@@ -211,7 +211,7 @@ Column gap=4 padding=5
             Field "Tags"
                 TagInput value<=>l_tags placeholder="Add a tag"
             Row gap=3
-                Field "How many" hint="One for each person shows who read it."
+                Field "How many" hint="One for each person."
                     NumberInput value<=>l_count min=1 max=200
                 Field "Works until" hint="Empty: for good."
                     DateInput value<=>l_ends
