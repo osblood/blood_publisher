@@ -42,7 +42,7 @@ test "views are counted once, and never longer than the time that went by" {
 }
 
 test "the script goes in a page" {
-    assert publisher.measure.with_script("<body>x</body></html>") == "<body>x${publisher.measure.SCRIPT}</body></html>"
-    assert publisher.measure.with_script("x") == "x${publisher.measure.SCRIPT}"
+    assert publisher.measure.with_script("<body>x</body></html>") == "<body>x${publisher.measure.SCRIPT}${publisher.measure.COPY}</body></html>"
+    assert publisher.measure.with_script("x") == "x${publisher.measure.SCRIPT}${publisher.measure.COPY}"
     assert publisher.measure.SCRIPT.contains("https?:$$/.test") && !publisher.measure.SCRIPT.contains("cookie")
 }

@@ -77,6 +77,9 @@ bits, so nobody can guess it. Who has the address can read, also when it is pass
 - A link to a site shows all its books, and stays in its own address. The site keeps its login for everybody else.
 - Say once at which address people reach this publisher (`address_set`, or *Change* in the app).
 
+In a book that people read through a site or a link, every block of code has a *Copy* button: put an address or a
+message in one, and the reader can copy it.
+
 ## Who read what
 
 The pages of a site and of a link say how long they are read. *Who read what* in the app shows for a link, a site or
