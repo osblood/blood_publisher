@@ -96,7 +96,7 @@ machine of hero_proxy, as its admin:
 # target: "blood_publisher", or "<hero>/blood_publisher" for one on another Hero
 curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock http://x/api/proxy/rpc \
   -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"domain_add","params":{"params":
-  {"domain":"books.example.com","target_type":"http_rpc","target":"blood_publisher","https_redirect":true}}}'
+  {"domain":"books.example.com","target_type":"http_rpc","target":"blood_publisher"}}}'
 ```
 
 ## The contracts
