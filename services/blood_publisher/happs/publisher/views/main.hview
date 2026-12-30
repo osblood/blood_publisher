@@ -205,7 +205,7 @@ Column gap=4 padding=5
                     SearchSelect options=all.map(s, {key=string(s.?sid.orValue("0000")), label=s.title, sub="/" + s.name + "/"}) multi=false value=(l_what == "" ? [] : [l_what]) placeholder="Type a title"
                         on change: set l_what = value.first().orValue("")
             Field "Name" hint="Who it is for. May stay empty."
-                TextInput value<=>l_name placeholder="Joshua, Shouldered"
+                TextInput value<=>l_name placeholder="Team, Project"
             Field "Description" hint="Only you see this. May stay empty."
                 TextInput value<=>l_note
             Field "Tags"
