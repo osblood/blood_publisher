@@ -12,7 +12,7 @@ test "what is kept of a device and an address" {
 }
 
 test "views are counted once, and never longer than the time that went by" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         make_tables()?
         let a = "00000000000000000000000000000001"
         let at = Spot { link: "0a01", book: "r/a", title: "A" }
