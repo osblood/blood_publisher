@@ -5,6 +5,12 @@ CONTRACT = blood_publisher
 override OSCHEMA = scripts/oschema.sh
 
 ##@ blood_publisher
-.PHONY: happ-check
+.PHONY: happ-check docs-check docs-build
 happ-check: ## Check the screens against the service that runs here (first: make run)
 	@scripts/happ_check.sh
+
+docs-check: ## Check the manual chapter order
+	@hdocs check docs/blood_publisher_manual
+
+docs-build: ## Build the PDF and ebook manual
+	@hdocs build docs/blood_publisher_manual --strict

@@ -29,3 +29,23 @@ dependencies = []
 name = "hpub"
 server_args = ["--server"]
 description = "The server (--server) and the command line."
+
+[[content]]
+name         = "blood_publisher_docs"
+path         = "docs"
+display      = "Blood Publisher Docs"
+description  = "Book collection for blood_publisher."
+version      = "0.1.0"
+status       = "ok"
+content_type = "hero_collection"
+dependencies = []
+
+[[content]]
+name         = "blood_publisher_manual"
+path         = "docs/blood_publisher_manual"
+display      = "Blood Publisher Manual"
+description  = "End-user and operations manual for blood_publisher."
+version      = "0.1.0"
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []

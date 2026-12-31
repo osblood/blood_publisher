@@ -1,0 +1,81 @@
+# Curated Sites and Access Control
+
+A **Site** is a branded, multi-section portal served at `/<name>/` that presents only the books you choose — as web pages, PDFs, or both — with independent access control separate from the full `/` catalog.
+
+## Site Routes and Structure
+
+Every enabled site exposes a clean, predictable URL tree:
+
+| Route | What It Serves |
+|---|---|
+| `/<name>/` | The site's landing page with titled sections, book cards, descriptions, and optional cover pictures. |
+| `/<name>/<book_path>/` | The reader edition of the book (single-file HTML ebook with `Copy` buttons on code blocks and live-reload SSE). |
+| `/<name>/<book_path>/<folder>.pdf` | The book's generated PDF (served when the book's `form` is `both` or `pdf`). |
+| `/<name>/<book_path>/_picture` | The book card's cover image (`intro.svg` by default if present, or a custom image in the book folder, served with a sandboxed CSP). |
+| `/<name>/_events` | SSE update stream emitting `*` whenever a book changes so open site pages reload without leaking book IDs from other sites. |
+
+## Configuring a Site in the Site Editor
+
+Click any row on the **Sites** tab (or create a site with **New site**) to open the **Site editor**.
+
+<!-- mdbooklet:image width="100%" align="center" caption="Figure 4: The Site editor configures the site title, URL address, visibility toggles, book sections, per-book delivery format (Page and PDF, Page only, PDF only), and reader logins." -->
+![Publisher Site editor](../img/03_site_editor.png)
+
+Inside the Site editor you can:
+
+1. **Set identity and availability (`The page`):**
+   - **Title:** Displayed at the top of the landing page and in HTTP Basic Auth prompts.
+   - **Address:** URL slug (`a–z`, `0–9`, `_`, `-`; cannot be `v`, which is reserved for secret links).
+   - **On: readers can open it:** When switched off, external visitors receive HTTP `404 Not Found` (local Hero admins can still preview).
+   - **Everybody may read, without a login:** When switched off, visitors must authenticate with one of the site's logins (or open the site through a secret link).
+2. **Organize sections and books:**
+   - Add named sections (for example `Core Manuals`, `Onboarding`, `Specifications`).
+   - Click **Add book** inside a section to pick any discovered book, override its URL slug (`path`), display `title`, subtitle (`line`), cover `picture` (`svg`, `png`, `jpg`, or `webp`), and delivery format (**Page and PDF**, **Page only**, or **PDF only**).
+   - Reorder books with **Up**, edit with **Change**, or remove entries without affecting the underlying book sources.
+3. **Save and build:**
+   - Clicking **Save** persists the site definition (`sites.site_set`) and automatically calls `sites.site_publish`, queuing `hdocs` builds for any missing or stale HTML/PDF files.
+
+## Checking Site Completeness
+
+Before sharing a site, verify that every referenced book, HTML page, PDF, and cover picture exists. Publisher displays a warning banner directly in the Site editor when anything is missing, and you can also inspect all sites from the terminal:
+
+```sh
+hpub sites
+```
+
+Possible `site_check` findings:
+
+| Finding | Cause & Fix |
+|---|---|
+| `no such book` | The book ID no longer exists in `$PATH_CODE`. Update or remove the entry in the Site editor. |
+| `html not made` | The book's HTML ebook has not been built yet. Save the site or run `hpub publish <book>`. |
+| `pdf not made` | The book requires a PDF (`both` or `pdf`) that is still building or failed. Check `publication_get` and re-save the site. |
+| `no such picture` | The custom `picture` filename configured on the book card does not exist in the book's folder. |
+
+## Access Control: Sites vs. Root Index (`/`)
+
+Blood Publisher separates access for curated sites from access to the full `/` catalog of every book on your Hero:
+
+### Per-Site Reader Logins
+
+- Managed under **Readers** in the Site editor, or via `sites.site_login_set`, `sites.site_login_delete`, and `sites.site_login_list`.
+- Usernames cannot be blank or contain `:`, tabs, or newlines.
+- Passwords are stored exclusively as cryptographic hashes under `$PATH_VAR/blood_publisher/logins/<site_sid>` and can never be read back — set a new password to reset access.
+- Deleting a site automatically deletes its login file.
+
+### Root Catalog (`/`) Access via `BLOOD_PUBLISHER_LOGINS`
+
+Your local Hero and its admins always have access to `/`. External visitors arriving through `hero_proxy` are governed by the secret `BLOOD_PUBLISHER_LOGINS`, read once at startup:
+
+| `BLOOD_PUBLISHER_LOGINS` Value | Who Can Read `/` Through a Proxy |
+|---|---|
+| *(unset or empty)* | Nobody through a proxy door (`403 Forbidden`). |
+| `ann:secret bob:other` | Visitors authenticating via HTTP Basic Auth with any space-separated `user:password` pair. |
+| `open` | Everyone who can reach the proxy domain. |
+
+Apply changes by updating the secret and restarting `hpub`:
+
+```sh
+lab secrets set BLOOD_PUBLISHER_LOGINS "ann:strongpass bob:anotherpass"
+hpub --restart
+```

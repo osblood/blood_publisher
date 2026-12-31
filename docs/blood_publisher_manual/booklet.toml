@@ -1,0 +1,14 @@
+title    = "Blood Publisher Manual"
+subtitle = "Publish Hero books as live web pages, curated sites, and secret links"
+author   = "Hero Engineering"
+date     = "2026"
+template = "clean-eu"
+formats  = ["pdf", "ebook"]
+
+[headings]
+auto_number = true
+number_depth = 3
+
+[toc]
+enabled = true
+depth = 2
