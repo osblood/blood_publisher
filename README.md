@@ -9,7 +9,6 @@ make run                        # build, install, start under hero_proc
 hpub list                       # * published, ! older than its sources
 cd ~/hero/code/my_repo/docs/my_manual
 hpub publish .                  # make its page
-hdocs build . --format ebook    # tells the publisher by itself (--no-publish: not)
 hpub remove .                   # take its page away; the sources stay
 hpub refresh                    # make those books again whose sources are newer
 hpub pull                       # newer versions from the Forge, and refresh
@@ -56,6 +55,19 @@ PDF, or both. It has its own title and its own logins, and the look of the OurWo
 | `/<name>/` | the page |
 | `/<name>/<book>/` | the book |
 | `/<name>/<book>/<folder>.pdf` | its PDF, made each time the book is made |
+
+### One look for all books of a site
+
+Set `style_from` of a site to the id of a book (*Look like* in the app). The page of the site and all its books then take
+the template of that book, its colours for light and dark, and its fonts. The books stay where they are and nothing in
+their folders changes.
+
+- The look is the template of that book, also one in its `templates/`, and the `<style>` in its `title/`.
+- Those pages are made apart, in `~/hero/var/blood_publisher/styled`. The same book keeps its own look on `/` and on other sites.
+- They are made again when the book changes, and when the book with the look changes.
+- A choice for light or dark counts for the page of the site and for every book on it.
+
+It needs an `hdocs` that knows `--style-from`.
 
 Make them in the app **Publisher** of the Navigator, or with the domain `sites`. The app is inside this
 program (`services/blood_publisher/happs/publisher`; `hpub --meta` shows it), and the Navigator gets it from there. The app also works from another Hero:

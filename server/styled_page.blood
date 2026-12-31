@@ -1,0 +1,81 @@
+/// The page of a site that looks like one of its books: the style sheet of that book, light and dark.
+namespace publisher.sites
+
+/// What a book that sets no colours gets. The names are those of the ebook of hdocs.
+priv const LAYOUT: str = ":root,[data-bs-theme=light]{color-scheme:light;--ebook-bg:#fff;--ebook-text:#1f2328;--ebook-muted:#656d76;--ebook-border:#d0d7de;--ebook-hover:#f3f5f7;--ebook-accent:#1f5fae}
+[data-bs-theme=dark]{color-scheme:dark;--ebook-bg:#0b0d10;--ebook-text:#e6edf3;--ebook-muted:#8b949e;--ebook-border:#30363d;--ebook-hover:#161b22;--ebook-accent:#8fc1f2}"
+
+/// `--ink`, `--hot`, `--ground` and `--mono` are there when the book says them.
+priv const DRESS: str = "*{box-sizing:border-box}
+html{background:var(--ebook-bg)}
+body{margin:0;color:var(--ebook-text);background:var(--ebook-bg);font:16px/1.6 Inter,system-ui,-apple-system,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;--head:var(--mono,inherit);--strong:var(--ink,var(--ebook-text));--mark:var(--hot,var(--ebook-accent));--on:var(--ground,var(--ebook-bg))}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 80px}
+header{display:flex;align-items:center;gap:20px;justify-content:space-between;border-bottom:3px solid var(--mark);padding-bottom:20px;margin-bottom:36px}
+h1,h2,h3{font-family:var(--head);color:var(--strong);line-height:1.2;margin:0}
+h1{font-size:clamp(1.5rem,4.4vw,2.5rem);font-weight:700;text-transform:uppercase;letter-spacing:-.02em}
+h2{font-size:1.02rem;font-weight:700;text-transform:uppercase;letter-spacing:.09em;margin:0 0 18px}
+h2::before{content:\"\";display:inline-block;width:.62em;height:.62em;background:var(--mark);margin-right:.75em}
+section+section{margin-top:52px}
+.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:16px}
+article{display:flex;flex-direction:column;border:1px solid var(--ebook-border);padding:20px}
+article:hover{border-color:var(--mark)}
+h3{font-size:1rem;font-weight:700;margin-bottom:8px}
+h3 a{color:inherit;text-decoration:none}
+h3 a:hover{color:var(--mark)}
+p{margin:0;font-size:.93rem}
+.pic{display:block;line-height:0;margin-bottom:18px;border:1px solid var(--ebook-border)}
+.pic img{width:100%;height:auto}
+.do{display:flex;gap:10px;margin-top:auto;padding-top:18px}
+.do a,#theme{font:700 .8rem/1 var(--head);padding:.7em 1.1em;border:1px solid var(--ebook-border);color:var(--strong);background:none;text-decoration:none;cursor:pointer;border-radius:0}
+.do a:hover,#theme:hover{border-color:var(--mark);color:var(--mark)}
+.do .read{background:var(--mark);border-color:var(--mark);color:var(--on)}
+.do .read:hover{background:var(--strong);border-color:var(--strong);color:var(--on)}
+#theme{flex-shrink:0;padding:.9em 1.1em}
+section:first-of-type .books:has(>article:only-child){grid-template-columns:1fr}
+@media(min-width:800px){section:first-of-type article:only-child:has(.pic){display:grid;grid-template-columns:3fr 2fr;grid-template-rows:auto 1fr auto;column-gap:32px;padding:24px}section:first-of-type article:only-child .pic{grid-row:1/4;margin:0;align-self:start}section:first-of-type article:only-child h3{font-size:1.5rem}section:first-of-type article:only-child p{font-size:1.05rem}}
+a:focus-visible,button:focus-visible{outline:2px solid var(--mark);outline-offset:3px}"
+
+/// The same word in the browser as the books: a choice here is also theirs, and the other way round.
+priv const CHOICE: str = "<script>(function(){var r=document.documentElement,s=null;try{s=localStorage.getItem(\"ebook-theme\")}catch(e){}if(s!==\"light\"&&s!==\"dark\")s=matchMedia(\"(prefers-color-scheme: light)\").matches?\"light\":\"dark\";function show(t){r.setAttribute(\"data-bs-theme\",t);var b=document.getElementById(\"theme\");if(b)b.textContent=t===\"dark\"?\"Light\":\"Dark\"}show(s);addEventListener(\"DOMContentLoaded\",function(){show(s);document.getElementById(\"theme\").addEventListener(\"click\",function(){s=s===\"dark\"?\"light\":\"dark\";try{localStorage.setItem(\"ebook-theme\",s)}catch(e){}show(s)})});addEventListener(\"storage\",function(e){if(e.key===\"ebook-theme\"&&(e.newValue===\"light\"||e.newValue===\"dark\")){s=e.newValue;show(s)}})})()</script>"
+
+pub fn styled_page(title: str, shelves: Vec<Shelf>) -> str {
+    let out = "<!DOCTYPE html>\n<html lang=\"en\" data-bs-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>${webrpc.escape(title)}</title>\n<style>\n$LAYOUT\n</style>\n<link rel=\"stylesheet\" href=\"_look.css\">\n<style>\n$DRESS\n</style>\n$CHOICE\n</head>\n<body>\n<main>\n<header><h1>${webrpc.escape(title)}</h1><button id=\"theme\" type=\"button\" aria-label=\"Change between light and dark\">Light</button></header>\n"
+    for s in shelves {
+        out.push("<section>\n<h2>${webrpc.escape(s.title)}</h2>\n<div class=\"books\">\n")
+        for c in s.cards { out.push(card(c)) }
+        out.push("</div>\n</section>\n")
+    }
+    out.push("</main>\n${publisher.measure.SCRIPT}\n</body>\n</html>\n")
+    out
+}
+
+/// What stands in `text` from each `from` up to and with the next `to`.
+pub fn cuts(text: str, from: str, to: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let a = text.find_from(from, i) ?? text.len()
+        if a == text.len() { break }
+        let b = text.find_from(to, a) ?? text.len()
+        if b == text.len() { break }
+        out.push(text[a..b + to.len()].clone())
+        i = b + to.len()
+    }
+    out
+}
+
+/// The style sheet in the `title/` of the book, and the fonts that its page has in it.
+priv fn look_of(p: publisher.catalog.Places, site: Site, style: str) -> str needs { std.sys.Fs } {
+    let out = ""
+    let page = p.page_of(style)
+    // Any book of this site has the same fonts, when the one with the style is not made itself.
+    for s in site.sections { for b in s.books { if !publisher.catalog.there(page) { page = p.page_of(site.made(b)) } } }
+    for face in cuts(std.sys.Fs.read_text(page) ?? "", "@font-face {", "}") { if face.contains("font/woff2") && !face.contains("bootstrap-icons") { out.push("$face\n") } }
+    let folder = "${p.code}/$style/title"
+    let files = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return out }
+    for f in files {
+        if !f.name.ends_with(".md") { continue }
+        for s in cuts(std.sys.Fs.read_text("$folder/${f.name}") ?? "", "<style>", "</style>") { out.push("${s[7..s.len() - 8]}\n") }
+    }
+    out
+}

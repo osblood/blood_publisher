@@ -35,6 +35,23 @@ Inside the Site editor you can:
 3. **Save and build:**
    - Clicking **Save** persists the site definition (`sites.site_set`) and automatically calls `sites.site_publish`, queuing `hdocs` builds for any missing or stale HTML/PDF files.
 
+## One Look for All Books of a Site
+
+A site can show all its books in the look of one other book. Set **Look like** in the site editor (`style_from` in the API) to the id of that book, such as `blood_home/docs/hero_blood_manual`.
+
+| What | Comes from |
+|---|---|
+| Text, pictures and order of the pages | each book itself |
+| Template of the PDF, colours and style sheet of the pages | the chosen book |
+| Page of the site, with its Light/Dark button | the chosen book |
+
+- The books are made a second time, in `~/hero/var/blood_publisher/styled/`. Their own pages, and other sites with the same books, stay as they are.
+- When the chosen book changes, all books of the site are made again.
+- The reader's choice of light or dark holds for the site and all its books.
+- Leave the field empty and every book has its own look again.
+
+`hdocs build <book> --style-from <other book>` does the same for one book on the command line.
+
 ## Checking Site Completeness
 
 Before sharing a site, verify that every referenced book, HTML page, PDF, and cover picture exists. Publisher displays a warning banner directly in the Site editor when anything is missing, and you can also inspect all sites from the terminal:

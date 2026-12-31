@@ -42,13 +42,19 @@ pub fn in_vain(last: Option<Publication>, changed_at: i64, t: i64) -> bool {
     last is .Some(x) && x.state == .Failed && x.asked_at.secs > changed_at && t < x.asked_at.secs + 3600
 }
 
-/// Asks for each published book whose sources are newer.
-pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> u32 needs { std.sys.Fs, std.sys.Clock } {
+/// Asks for each published book whose sources are newer. `styled`: those that sites show in the style of another book.
+pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, styled: Vec<str>) -> u32 needs { std.sys.Fs, std.sys.Clock } {
     let n: u32 = 0
     let t = now().secs
     for b in publisher.catalog.all_books(p) {
         if !b.stale || in_vain(line.with { mut l => l.last.get_cloned(b.id) }, b.changed_at.secs, t) { continue }
         let _ = ask(line, b.id)
+        n += 1
+    }
+    for id in styled {
+        let .Some(changed) = publisher.catalog.changed_since(p, id) else { continue }
+        if in_vain(line.with { mut l => l.last.get_cloned(id) }, changed, t) { continue }
+        let _ = ask(line, id)
         n += 1
     }
     n
@@ -58,16 +64,17 @@ pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> 
 priv const OFTEN: u64 = 5
 
 /// One at a time: what the other finds is also for who comes second.
-pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place } {
     let busy = line.with { mut l =>
         let was = l.pulling
         l.pulling = true
         was
     }
     if busy { return .Some([]) }
-    let out = publisher.repos.pull_changed(p)
+    let styled = publisher.sites.styled_books()
+    let out = publisher.repos.pull_changed(p, styled)
     line.with { mut l => l.pulling = false }
-    let _ = refresh(p, line)
+    let _ = refresh(p, line, styled)
     out
 }
 
@@ -75,7 +82,7 @@ pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
     (std.num.parse_u64((std.sys.Fs.read_text("${p.data}/schedule") ?? "$OFTEN").trim()) ?? OFTEN).to_u32()
 }
 
-pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place } {
     fn book_publish(book: str) -> Publication fails { rpcbin.Fault } {
         let .Some(b) = publisher.catalog.find(p, book) else { fail unknown(book) }
         ask(line, b.id)
@@ -87,17 +94,14 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
             .Some(b) => b.id.clone(),
             .None => if webrpc.clean_path(webrpc.encode_path(book)) is .Some(c) && c == book { book.clone() } else { fail unknown(book) },
         }
-        line.with { mut l =>
-            l.waiting.retain { x => x != id }
-            let _ = l.last.remove(id)
+        // Also as sites show it in the style of another book.
+        let was = false
+        let all: Vec<str> = [id.clone()]
+        for x in publisher.sites.styled_books() { if x.starts_with("$id|") { all.push(x.clone()) } }
+        for one in all {
+            if forget(p, line, one) catch { e => fail failed(e) } { was = true }
         }
-        let page = p.page_of(id)
-        try {
-            if !std.sys.Fs.exists(page)? { return false }
-            std.sys.Fs.remove(page)?
-            for f in ["$page.gz", p.reader_of(id), "${p.reader_of(id)}.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
-        } catch { e => fail failed(e) }
-        true
+        was
     }
 
     fn publish_all() -> u32 fails { rpcbin.Fault } {
@@ -106,7 +110,7 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
         n
     }
 
-    fn publish_refresh() -> u32 fails { rpcbin.Fault } { refresh(p, line) }
+    fn publish_refresh() -> u32 fails { rpcbin.Fault } { refresh(p, line, publisher.sites.styled_books()) }
 
     fn repo_pull() -> std.Vec<str> fails { rpcbin.Fault } {
         if pull(p, line) is .Some(names) { names } else { fail rpcbin.Fault { status: 1, code: -32603, text: "the Forge does not say which repositories changed" } }
@@ -120,13 +124,27 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
     fn schedule_get() -> u32 fails { rpcbin.Fault } { publisher.publish.minutes(p) }
 
     fn publication_get(book: str) -> Publication fails { rpcbin.Fault } {
-        let id = if publisher.catalog.find(p, book) is .Some(b) { b.id.clone() } else { fail unknown(book) }
+        let (plain, style) = publisher.catalog.both_of(book)
+        let id = if publisher.catalog.find(p, plain) is .Some(b) { publisher.catalog.styled(b.id, if style.is_empty() { .None } else { .Some(style.clone()) }) } else { fail unknown(book) }
         let last = line.with { mut l => l.last.get_cloned(id) }
         if last is .Some(x) { return x }
         fail rpcbin.declared(0, "`$id` was not made since the start of this service", .None)
     }
 
     fn publication_list() -> std.Vec<Publication> fails { rpcbin.Fault } { line.with { mut l => l.last.values() } }
+}
+
+/// Takes away what was made of a book. False: its page was not there.
+priv fn forget(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, id: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    line.with { mut l =>
+        l.waiting.retain { x => x != id }
+        let _ = l.last.remove(id)
+    }
+    let page = p.page_of(id)
+    if !std.sys.Fs.exists(page)? { return false }
+    std.sys.Fs.remove(page)?
+    for f in ["$page.gz", p.reader_of(id), "${p.reader_of(id)}.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+    true
 }
 
 /// Takes the next book that is not being made by another worker.
@@ -166,7 +184,7 @@ pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u6
             }
             match out {
                 .Ok(changed) => if changed {
-                    webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html"))
+                    if !id.contains("|") { webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html")) }
                     webrpc.send(SITE_NEWS, webrpc.event("*"))
                 },
                 .Err(why) => std.sys.Stdio.eprintln("$id: $why"),
@@ -208,11 +226,13 @@ priv fn take_ready(book: str, work: str, pdf: bool) needs { std.sys.Fs } fails {
     std.sys.Fs.write_atomic("$work/book.pdf", std.sys.Fs.read("$book/ready.pdf")?)?
 }
 
-priv fn run_hdocs(book: str, work: str, pdf: bool) needs { std.sys.Process } fails { Failed } {
+/// `style`: the folder of the book it is to look like, or "".
+priv fn run_hdocs(book: str, style: str, work: str, pdf: bool) needs { std.sys.Process } fails { Failed } {
     let c = std.sys.command("hdocs")
     // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
     // links and headings in the repositories, which are not ours.
     c.args = ["build", book.clone(), "--format", if pdf { "ebook,pdf" } else { "ebook" }, "--out", work.clone(), "--output-name", "book", "--no-publish", "--keep-source"]
+    if !style.is_empty() { c.args.push("--style-from"); c.args.push(style.clone()) }
     // A book may have a template of its own: hdocs looks for `templates/` where it is started.
     c.cwd = book.clone()
     c.timeout_ns = HDOCS_LIMIT_NS
@@ -232,7 +252,9 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
     std.sys.Fs.make_dir_all(work)?
     let pdf = std.sys.Fs.exists(p.pdf_mark(id))?
-    if publisher.catalog.there("${p.code}/$id/ready.html") { take_ready("${p.code}/$id", work, pdf)? } else { run_hdocs("${p.code}/$id", work, pdf)? }
+    let (book, like) = publisher.catalog.both_of(id)
+    let style = if like.is_empty() { "" } else { "${p.code}/$like" }
+    if publisher.catalog.there("${p.code}/$book/ready.html") { take_ready("${p.code}/$book", work, pdf)? } else { run_hdocs("${p.code}/$book", style, work, pdf)? }
     let made = "$work/book-ebook.html"
     if !std.sys.Fs.exists(made)? { fail Failed { why: "hdocs made no $made" } }
     if pdf {
@@ -263,7 +285,7 @@ priv fn tail(s: str) -> str {
 }
 
 /// Pulls what changed and refreshes, every so many minutes. The first time is one period after the start.
-pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place } {
     let last = std.sys.Clock.now() / 1_000_000_000
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
         let every = minutes(p).to_u64() * 60

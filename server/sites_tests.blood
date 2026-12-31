@@ -28,6 +28,24 @@ test "the page shows what the form allows, and escapes what people wrote" {
     assert !pdf.contains(">Read</a>") && pdf.contains(">PDF</a>")
 }
 
+test "a site in the style of another book" {
+    let x = a_site([a_book("r/docs/a"), a_book("h/docs/red")])
+    assert x.made(x.sections[0].books[0]) == "r/docs/a"
+    x.style_from = .Some("h/docs/red")
+    assert !refused(x)
+    assert x.made(x.sections[0].books[0]) == "r/docs/a|h/docs/red"
+    // The book with the style is itself already.
+    assert x.made(x.sections[0].books[1]) == "h/docs/red"
+    for bad in ["../x", "/x", "a|b"] { assert refused(Site { style_from: .Some(bad.clone()), ..x.clone() }) }
+    assert refused(a_site([a_book("a|b")]))
+    let empty = Site { style_from: .Some(" "), ..x.clone() }
+    store.Rules.before(mut empty)?
+    assert empty.style_from is .None
+    let html = styled_page("A <b>", [Shelf { title: "S", cards: [Card { at: "a", title: "T", line: "", form: .Html, picture: false, pdf: "" }] }])
+    assert html.contains("A &lt;b&gt;") && html.contains("_look.css") && html.contains("id=\"theme\"") && html.contains("ebook-theme") && html.contains("href=\"a/\"")
+    assert cuts("x<a>1</a>y<a>2</a><a>3", "<a>", "</a>") == ["<a>1</a>", "<a>2</a>"]
+}
+
 test "a password is kept as a hash of its own" {
     let a = hashed("s1", std.bytes.of_str("secret"))
     assert a == hashed("s1", std.bytes.of_str("secret"))

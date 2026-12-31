@@ -28,7 +28,7 @@
      },
      "book": {
       "default": "",
-      "description": "Book.id",
+      "description": "Book.id; \"<Book.id>|<Book.id>\" is the first in the style of the second, for a site with style_from",
       "type": "string"
      },
      "changed": {
@@ -235,6 +235,7 @@
    "x-readonly": true
   },
   {
+   "description": "also \"<book>|<style>\"",
    "errors": [
     {
      "code": -32000,

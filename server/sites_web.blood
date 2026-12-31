@@ -35,13 +35,15 @@ priv fn shelves(p: publisher.catalog.Places, site: Site) -> Vec<Shelf> needs { s
 /// How a reader came in: at the address of the site itself, or through a link to it.
 pub struct Way { pub base: str, pub link: str = "", pub user: str = "", pub count: bool = false }
 
+priv fn below_data(p: publisher.catalog.Places, file: str) -> str { file[p.data.len() + 1..file.len()].clone() }
+
 /// The page of a book. Until its copy for readers is made they get the plain one.
 pub fn page_for_readers(p: publisher.catalog.Places, ask: webrpc.Ask, book: str, news: str) -> webrpc.Reply needs { std.sys.Fs } {
-    let folder = if publisher.catalog.there(p.reader_of(book)) { "${p.data}/reader" } else { p.site() }
-    one_file(ask, folder, "$book.html", [plain("x-hero-publisher", news)])
+    let file = if publisher.catalog.there(p.reader_of(book)) { p.reader_of(book) } else { p.page_of(book) }
+    one_file(ask, p.data, below_data(p, file), [plain("x-hero-publisher", news)])
 }
 
-pub fn pdf_for_readers(p: publisher.catalog.Places, ask: webrpc.Ask, book: str) -> webrpc.Reply needs { std.sys.Fs } { one_file(ask, "${p.data}/pdf", "$book.pdf", []) }
+pub fn pdf_for_readers(p: publisher.catalog.Places, ask: webrpc.Ask, book: str) -> webrpc.Reply needs { std.sys.Fs } { one_file(ask, p.data, below_data(p, p.pdf_of(book)), []) }
 
 /// `rest`: what comes after `<base>/`.
 pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: webrpc.Ask, way: Way, notes: view std.sync.Mutex<Vec<publisher.views.Note>>) -> webrpc.Reply needs { std.sys.Fs } {
@@ -52,13 +54,16 @@ pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: w
     // The links on the page are relative: they need the slash.
     let .Some(below) = rest else { return webrpc.redirect("${way.base}/") }
     if below.is_empty() {
-        let r = webrpc.html(page(site.title, shelves(p, site)))
+        let r = webrpc.html(if site.style_from is .Some(_) { styled_page(site.title, shelves(p, site)) } else { page(site.title, shelves(p, site)) })
         r.headers.push(plain("cache-control", "no-cache"))
         return r
     }
     if below == "_background.jpg" {
         let all = std.enc.base64_decode_vec(std.bytes.of_str(BACKGROUND), .Standard) ?? []
         return webrpc.Reply { status: 200, headers: [plain("content-type", "image/jpeg"), plain("cache-control", DAY)], body: .Bytes { all } }
+    }
+    if below == "_look.css" && site.style_from is .Some(style) {
+        return webrpc.Reply { status: 200, headers: [plain("content-type", "text/css; charset=utf-8"), plain("cache-control", "private, max-age=300")], body: .Bytes { all: std.bytes.of_str(look_of(p, site, style)) } }
     }
     if below == "_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.SITE_NEWS) } else { webrpc.read_only() } }
     let i: Option<u64> = try below.find("/")
@@ -71,8 +76,8 @@ pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: w
             let title = if b.title is .Some(t) { t.clone() } else if publisher.catalog.about(p, b.book) is .Some(a) { a.title.clone() } else { at.clone() }
             let here = publisher.views.Spot { book: b.book.clone(), title, ..spot.clone() }
             if file == "_seen" { return publisher.views.beat(ask, here, way.count, notes) }
-            if file.is_empty() && b.form != .Pdf { return page_for_readers(p, ask, b.book, "${way.base}/_events") }
-            if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { publisher.views.pdf_opened(ask, here, way.count, notes); return pdf_for_readers(p, ask, b.book) }
+            if file.is_empty() && b.form != .Pdf { return page_for_readers(p, ask, site.made(b), "${way.base}/_events") }
+            if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { publisher.views.pdf_opened(ask, here, way.count, notes); return pdf_for_readers(p, ask, site.made(b)) }
             if file == "_picture" && picture_of(b, true) is .Some(f) {
                 // An svg opened by itself could run code: not here.
                 return one_file(ask, "${p.code}/${b.book}", f, [plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")])

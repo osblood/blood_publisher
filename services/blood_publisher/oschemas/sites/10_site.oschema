@@ -24,4 +24,5 @@ Site = {
   enabled:  bool @index                   # false=404 for visitors
   open:     bool                          # true=no login; else site_login_set gives one
   sections: [SiteSection]
+  style_from?: str                        # books.Book.id; the page and all its books look like that one: template and cover style. ?=each its own
 }

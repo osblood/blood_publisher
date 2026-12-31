@@ -16,6 +16,9 @@ pub fn is_name(s: str) -> bool {
 /// A path inside a folder, written plainly.
 pub fn is_inside(path: str) -> bool { webrpc.clean_path(webrpc.encode_path(path)) is .Some(c) && c == path && !path.is_empty() }
 
+/// `|` stands between a book and the one it looks like.
+priv fn is_book(id: str) -> bool { is_inside(id) && !id.contains("|") }
+
 pub fn is_picture(path: str) -> bool {
     let low = std.text.ascii_lower_str(path)
     is_inside(path) && (low.ends_with(".svg") || low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".webp"))
@@ -49,13 +52,15 @@ impl store.Rules for Site {
                 x.sections[i].books[n] = SiteBook { path: said(b.path), title: said(b.title), line: said(b.line), picture: said(b.picture), ..b }
             }
         }
+        x.style_from = said(x.style_from)
+        if x.style_from is .Some(b) && !is_book(b) { fail no("style_from: `$b` is not the id of a book") }
         if !is_name(x.name) { fail no("name: `${x.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
         if x.name == publisher.links.AT { fail no("name: `${x.name}` is where the secret links are") }
         let seen: Vec<str> = []
         for s in x.sections {
             if store.is_blank(s.title) { fail no("sections.title: must not be blank") }
             for b in s.books {
-                if !is_inside(b.book) { fail no("sections.books.book: `${b.book}` is not the id of a book") }
+                if !is_book(b.book) { fail no("sections.books.book: `${b.book}` is not the id of a book") }
                 let at = b.at()
                 if !is_name(at) { fail no("sections.books.path: `$at` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
                 if seen.contains(at) { fail no("sections.books.path: two books are at `$at`: give one another path") }

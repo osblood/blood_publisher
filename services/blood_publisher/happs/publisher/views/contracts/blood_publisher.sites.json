@@ -75,6 +75,10 @@
       "pattern": "^[0-9a-z]{4,6}$",
       "type": "string"
      },
+     "style_from": {
+      "description": "books.Book.id; the page and all its books look like that one: template and cover style. ?=each its own",
+      "type": "string"
+     },
      "title": {
       "pattern": "[^\\s\\u0000-\\u0008\\u000E-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u180E\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFEFF\\uFFF9-\\uFFFB]",
       "type": "string"
@@ -196,6 +200,36 @@
       ],
       "type": "object",
       "x-filter-kind": "bool"
+     },
+     "style_from": {
+      "additionalProperties": true,
+      "description": "Optional filter on the `style_from` field. Shape: `{\"op\": \u2026, \"value\": \u2026}` (`range` takes `lo` and `hi` instead of `value`); `op` is one of `eq`, `one_of`, `prefix`, `contains`.",
+      "properties": {
+       "op": {
+        "enum": [
+         "eq",
+         "one_of",
+         "prefix",
+         "contains"
+        ],
+        "type": "string"
+       },
+       "value": {
+        "description": "`eq` and `one_of` (a list of values) are exact and case-sensitive; `prefix` and `contains` ignore case.",
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "string",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "op"
+      ],
+      "type": "object",
+      "x-filter-kind": "str"
      },
      "title": {
       "additionalProperties": true,

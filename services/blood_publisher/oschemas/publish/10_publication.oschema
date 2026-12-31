@@ -4,7 +4,7 @@ PublishState = "queued" | "running" | "done" | "failed"
 
 # The last time a book was made; forgotten at a restart.
 Publication = {
-  book:      str           # Book.id
+  book:      str           # Book.id; "<Book.id>|<Book.id>" is the first in the style of the second, for a site with style_from
   state:     PublishState
   asked_at:  otime
   ended_at?: otime

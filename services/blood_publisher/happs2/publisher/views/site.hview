@@ -12,6 +12,8 @@ state f_name: string = ""
 state title: string = ""
 state enabled: bool = false
 state is_open: bool = false
+# The book that the page and its books look like; "" is each its own look.
+state style_from: string = ""
 state sections: [string] = []
 # Every book of the site in one list; `section` says where it stands.
 state rows: [{section: string, book: string, path: string, title: string, line: string, form: string, picture: string}] = []
@@ -54,7 +56,7 @@ action make = call blood_publisher.sites.site_publish(site_name=name)
         reload gaps
     on err: toast danger ("Saved, but the books are not being made: " + err.message)
 
-action save = call blood_publisher.sites.site_set(data={sid=mine.map(s, s.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), title=title.trim(), enabled=enabled, open=is_open, sections=sections.map(s, {title=s, books=rows.filter(r, r.section == s).map(r, {book=r.book, path=r.path, title=r.title, line=r.line, form=(r.form == "html" ? "html" : (r.form == "pdf" ? "pdf" : "both")), picture=r.picture})})})
+action save = call blood_publisher.sites.site_set(data={sid=mine.map(s, s.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), title=title.trim(), enabled=enabled, open=is_open, style_from=style_from, sections=sections.map(s, {title=s, books=rows.filter(r, r.section == s).map(r, {book=r.book, path=r.path, title=r.title, line=r.line, form=(r.form == "html" ? "html" : (r.form == "pdf" ? "pdf" : "both")), picture=r.picture})})})
     on ok
         set dirty = false
         set name = f_name.trim()
@@ -89,6 +91,7 @@ every 1s
         set title = mine.map(s, string(s.title)).join("")
         set enabled = mine.exists(s, s.enabled)
         set is_open = mine.exists(s, s.open)
+        set style_from = mine.map(s, s.?style_from.orValue("")).join("")
         set sections = mine.map(s, s.sections).flatten().map(s, s.title)
         set rows = mine.map(s, s.sections).flatten().map(s, s.books.map(b, {section=s.title, book=b.book, path=b.?path.orValue(name_of(b.book)), title=b.?title.orValue(""), line=b.?line.orValue(""), form=string(b.form), picture=b.?picture.orValue("")})).flatten()
 
@@ -120,6 +123,11 @@ Column gap=4 padding=5
             on change: set dirty = true
         Switch label="Everybody may read, without a login" value<=>is_open
             on change: set dirty = true
+        Field "Look like" hint="The page and all its books take the template and the colours of this book. Empty: each book has its own."
+            SearchSelect options=known.map(k, {key=k.id, label=k.title, sub=k.repo}) multi=false value=(style_from == "" ? [] : [style_from]) placeholder="Type a title or a repository"
+                on change
+                    set style_from = value.first().orValue("")
+                    set dirty = true
     for sec in sections key sec max 40
         Card title=sec
             Column gap=2

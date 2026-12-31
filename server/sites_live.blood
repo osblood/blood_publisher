@@ -23,12 +23,24 @@ pub fn forget_logins(p: publisher.catalog.Places) needs { sql.Db, store.Place, s
     }
 }
 
+/// What is made for this site of a book: that book, or it in the style of another one.
+pub fn Site.made(s: Site, b: SiteBook) -> str { publisher.catalog.styled(b.book, s.style_from) }
+
+/// All that sites show in the style of another book, each once.
+pub fn styled_books() -> Vec<str> needs { sql.Db, store.Place, std.sys.Stdio } {
+    let out: Vec<str> = []
+    let all: Vec<Site> = store.all<Site>() catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("the sites cannot be read: $text"); return [] } }
+    for s in all { for part in s.sections { for b in part.books { let id = s.made(b); if id.contains("|") && !out.contains(id) { out.push(id) } } } }
+    out
+}
+
 /// What a visitor would miss of one book.
-priv fn missing(p: publisher.catalog.Places, b: SiteBook) -> Vec<str> needs { std.sys.Fs } {
+priv fn missing(p: publisher.catalog.Places, s: Site, b: SiteBook) -> Vec<str> needs { std.sys.Fs } {
+    let made = s.made(b)
     if publisher.catalog.about(p, b.book) is .None { return ["no such book"] }
     let out: Vec<str> = []
-    if b.form != .Pdf && !publisher.catalog.there(p.page_of(b.book)) { out.push("html not made") }
-    if b.form != .Html && !publisher.catalog.there(p.pdf_of(b.book)) { out.push("pdf not made") }
+    if b.form != .Pdf && !publisher.catalog.there(p.page_of(made)) { out.push("html not made") }
+    if b.form != .Html && !publisher.catalog.there(p.pdf_of(made)) { out.push("pdf not made") }
     if b.picture is .Some(f) && !publisher.catalog.there("${p.code}/${b.book}/$f") { out.push("no such picture") }
     out
 }
@@ -53,22 +65,26 @@ pub layer SitesApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publis
 
     fn site_check(site_name: str) -> std.Vec<SiteMissing> fails { rpcbin.Fault } {
         let out: Vec<SiteMissing> = []
-        for s in need(site_name)?.sections {
-            for b in s.books { for what in missing(p, b) { out.push(SiteMissing { site_name: site_name.clone(), book: b.book.clone(), what: what.clone() }) } }
+        let site = need(site_name)?
+        if site.style_from is .Some(x) && publisher.catalog.about(p, x) is .None { out.push(SiteMissing { site_name: site_name.clone(), book: x.clone(), what: "no such book" }) }
+        for s in site.sections {
+            for b in s.books { for what in missing(p, site, b) { out.push(SiteMissing { site_name: site_name.clone(), book: b.book.clone(), what: what.clone() }) } }
         }
         out
     }
 
     fn site_publish(site_name: str) -> u32 fails { rpcbin.Fault } {
         let n: u32 = 0
-        for s in need(site_name)?.sections {
+        let site = need(site_name)?
+        for s in site.sections {
             for b in s.books {
                 // Its PDF is from now on made each time the book is.
-                if b.form != .Html { publisher.catalog.want_pdf(p, b.book) catch { e => fail failed(e) } }
-                let gaps = missing(p, b)
+                if b.form != .Html { publisher.catalog.want_pdf(p, site.made(b)) catch { e => fail failed(e) } }
+                let gaps = missing(p, site, b)
                 if gaps.contains("no such book") { continue }
-                let old = publisher.catalog.find(p, b.book) is .Some(x) && x.stale
-                if old || gaps.contains("html not made") || gaps.contains("pdf not made") { let _ = publisher.publish.ask(line, b.book); n += 1 }
+                let id = site.made(b)
+                let old = publisher.catalog.changed_since(p, id) is .Some(_)
+                if old || gaps.contains("html not made") || gaps.contains("pdf not made") { let _ = publisher.publish.ask(line, id); n += 1 }
             }
         }
         n

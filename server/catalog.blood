@@ -13,14 +13,28 @@ pub struct Places {
     pub data: str,
 }
 
+/// A book in the style of another one is made apart, and called `<book>|<style>`: the page of the book itself stays.
+pub fn styled(book: str, style: Option<str>) -> str { if style is .Some(s) && s != book { "$book|$s" } else { book.clone() } }
+
+/// The book, and the one it looks like: "" for its own look.
+pub fn both_of(id: str) -> (str, str) {
+    let i: Option<u64> = try id.find("|")
+    if i is .Some(n) { (id[0..n].clone(), id[n + 1..id.len()].clone()) } else { (id.clone(), "") }
+}
+
+priv fn Places.at(p: Places, kind: str, id: str, end: str) -> str {
+    let (book, style) = both_of(id)
+    if style.is_empty() { "${p.data}/$kind/$book$end" } else { "${p.data}/styled/$kind/$style/$book$end" }
+}
+
 pub fn Places.site(p: Places) -> str { "${p.data}/books" }
-pub fn Places.page_of(p: Places, book: str) -> str { "${p.data}/books/$book.html" }
+pub fn Places.page_of(p: Places, book: str) -> str { p.at("books", book, ".html") }
 /// A PDF is only made of a book that a site shows as one: then `pdf_wanted/<id>` is there.
-pub fn Places.pdf_of(p: Places, book: str) -> str { "${p.data}/pdf/$book.pdf" }
-pub fn Places.pdf_mark(p: Places, book: str) -> str { "${p.data}/pdf_wanted/$book" }
+pub fn Places.pdf_of(p: Places, book: str) -> str { p.at("pdf", book, ".pdf") }
+pub fn Places.pdf_mark(p: Places, book: str) -> str { p.at("pdf_wanted", book, "") }
 /// The page with the script that measures reading: what a site and a link give.
-pub fn Places.reader_of(p: Places, book: str) -> str { "${p.data}/reader/$book.html" }
-pub fn Places.stamp_of(p: Places, book: str) -> str { "${p.data}/made/$book" }
+pub fn Places.reader_of(p: Places, book: str) -> str { p.at("reader", book, ".html") }
+pub fn Places.stamp_of(p: Places, book: str) -> str { p.at("made", book, "") }
 
 pub struct Found { pub collection: publisher.books.Collection, pub books: Vec<str> }
 
@@ -31,7 +45,7 @@ priv const OWNERS: u64 = 2
 priv const IN_REPO: u64 = 3
 priv const IN_BOOK: u64 = 8
 
-priv fn skipped(name: str) -> bool { name.starts_with(".") || name.starts_with("_") || name == "target" || name == "node_modules" || name == "vendor" }
+priv fn skipped(name: str) -> bool { name.starts_with(".") || name.starts_with("_") || name == "target" || name == "node_modules" || name == "vendor" || name.contains("|") }
 
 /// The folders in here that count, by name. A folder that cannot be read has none.
 priv fn folders(path: str) -> Vec<str> needs { std.sys.Fs } {
@@ -114,6 +128,16 @@ pub fn made_at(p: Places, id: str) -> Option<i64> needs { std.sys.Fs } {
     if !there(p.page_of(id)) { return .None }
     // Without a stamp it counts as old, so it is made again.
     .Some(std.num.parse_i64((std.sys.Fs.read_text(p.stamp_of(id)) ?? "0").trim()) ?? 0)
+}
+
+/// Whether a styled book is older than its sources or than the book it looks like. Not made: false.
+pub fn changed_since(p: Places, id: str) -> Option<i64> needs { std.sys.Fs } {
+    let (book, style) = both_of(id)
+    let .Some(made) = made_at(p, id) else { return .None }
+    let a = newest("${p.code}/$book", IN_BOOK)
+    let b = if style.is_empty() { 0i64 } else { newest("${p.code}/$style", IN_BOOK) }
+    let last = if a > b { a } else { b }
+    if last > made { .Some(last / 1_000_000_000) } else { .None }
 }
 
 pub fn book(p: Places, c: publisher.books.Collection, id: str) -> publisher.books.Book needs { std.sys.Fs } {

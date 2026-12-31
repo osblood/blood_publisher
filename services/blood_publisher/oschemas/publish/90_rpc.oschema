@@ -9,6 +9,6 @@ service PublishApi {
   repo_pull()               -> [str]  # SLOW; repos with published books and a newer version on the Forge; then publish_refresh. Not one with local work
   schedule_set(minutes: u32) -> u32  # repo_pull this often; 0=never; default 5; kept over restarts
   schedule_get()            -> u32                              @readonly
-  publication_get(book: str) -> Publication error: BookNotFound @readonly
+  publication_get(book: str) -> Publication error: BookNotFound @readonly  # also "<book>|<style>"
   publication_list()        -> [Publication]                    @readonly
 }

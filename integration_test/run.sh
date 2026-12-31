@@ -7,6 +7,7 @@ name=blood_publisher
 bin=${PATH_BIN:-$HOME/hero/bin}/hpub
 socket=${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/$name/rpc_bin.sock
 book=$PWD/docs/test_publisher_book
+look=$PWD/docs/test_publisher_look
 id=
 fail() { echo "WRONG: $*" >&2; exit 1; }
 code() { local c=0; "$bin" "$@" >/dev/null 2>&1 || c=$?; echo $c; }
@@ -27,7 +28,7 @@ call() { # call METHOD PARAMS [DOMAIN]: as JSON through hero_router, as an app d
 said() { # the result is this; else the whole answer is shown
     local got; got=$(cat); case $got in *"\"result\":$1"*) ;; *) echo "answer: $got" >&2; return 1 ;; esac
 }
-clean() { [ -z "${link:-}" ] || call link_delete "{\"sid\":\"$link\"}" links >/dev/null || true; [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
+clean() { [ -z "${link:-}" ] || call link_delete "{\"sid\":\"$link\"}" links >/dev/null || true; [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book" "$look" "${PATH_VAR:-$HOME/hero/var}/$name"/styled/*/"$(basename "$PWD")/docs/test_publisher_look"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
 printf '# One\n\nfirst words\n' > "$book/01_one.md"
@@ -55,11 +56,10 @@ before=$(cd "$book" && find . -type f -exec sha1sum {} + | sort)
 rm "$book/02-A Page.md"
 printf '# One\n\nother words\n' > "$book/01_one.md"
 "$bin" list "test_ publisher book" | grep -q '^!' || fail "a newer source is not seen"
-# hdocs itself tells the publisher: nobody asks it here.
-(cd "$book" && hdocs build . --format ebook --out "$HOME/hero/var/$name/test_hdocs" >/dev/null)
-rm -rf "$HOME/hero/var/$name/test_hdocs"
+# hdocs in Blood does not tell the publisher of a build: a refresh finds the newer source.
+"$bin" refresh >/dev/null
 for _ in $(seq 100); do "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null && break; sleep 0.1; done
-"$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "hdocs did not make it publish again"
+"$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "a refresh did not publish the newer source"
 [ "$first" != "$(head_of "/$id.html" | grep -i '^etag:')" ] || fail "another page has the same etag"
 
 for bad in /../hero_repo.toml /%2e%2e/schedule /nothing.html; do
@@ -82,7 +82,31 @@ head_of /test_site/a_book/ | grep -qi '^x-hero-publisher: /test_site/_events' ||
 for bad in /test_site/a_book/booklet.toml /test_site/nothing/ /test_site/a_book/../../x; do
     "$bin" fetch "$bad" >/dev/null 2>&1 && fail "$bad is served"
 done
+# In the look of another book: a page of its own, and the book itself stays as it is.
+mkdir -p "$look/title" "$look/templates"
+printf 'title = "test_ publisher look"\ntemplate = "test_red"\n' > "$look/booklet.toml"
+printf 'name = "test_red"\nmode = "dark"\n[colors]\nprimary = "#fe0102"\n' > "$look/templates/test_red.toml"
+printf '<style>\n:root{--test-look:one}\n</style>\n\n# Look\n' > "$look/title/title.md"
+printf '# Look\n\nits words\n' > "$look/01_look.md"
+plain=$("$bin" fetch "/$id.html" 2>/dev/null | sha1sum)
+styled() { one "\"sid\":\"$site\"," "$id" "$1" a_book | sed "s|\"sections\"|\"style_from\":\"${id%/*}/test_publisher_look\",\"sections\"|"; }
+call site_set "$(styled both)" | grep -q '"result"' || fail "a site does not take a look"
+call site_check '{"site_name":"test_site"}' | grep -q 'html not made' || fail "a book in another look counts as made"
+call site_publish '{"site_name":"test_site"}' >/dev/null
+for _ in $(seq 100); do call site_check '{"site_name":"test_site"}' | grep -qF '"result":[]' && break; sleep 0.1; done
+"$bin" fetch /test_site/a_book/ 2>/dev/null | grep -F -- '--test-look:one' >/dev/null || fail "the book has not the look of the other"
+"$bin" fetch /test_site/a_book/ 2>/dev/null | grep "other words" >/dev/null || fail "the book lost its words"
+"$bin" fetch /test_site/a_book/test_publisher_book.pdf 2>/dev/null | head -c 5 | grep -q '%PDF-' || fail "there is no PDF in the look"
+"$bin" fetch /test_site/ 2>/dev/null | grep -F '_look.css' >/dev/null || fail "the page of the site has not the look"
+"$bin" fetch /test_site/_look.css 2>/dev/null | grep -F -- '--test-look:one' >/dev/null || fail "the style sheet of the site is another one"
+[ "$plain" = "$("$bin" fetch "/$id.html" 2>/dev/null | sha1sum)" ] || fail "the book itself has changed"
+sed -i 's/look:one/look:two/' "$look/title/title.md"
+"$bin" refresh >/dev/null
+for _ in $(seq 100); do "$bin" fetch /test_site/a_book/ 2>/dev/null | grep -F -- '--test-look:two' >/dev/null && break; sleep 0.1; done
+"$bin" fetch /test_site/a_book/ 2>/dev/null | grep -F -- '--test-look:two' >/dev/null || fail "a change of the look does not reach the book"
+call site_set "$(styled both | sed 's/test_publisher_look/a|b/')" | grep -q '"error"' || fail "a site takes a look that is no book"
 call site_set "$(one "\"sid\":\"$site\"," "$id" html a_book)" >/dev/null
+"$bin" fetch /test_site/a_book/ 2>/dev/null | grep -F -- '--test-look' >/dev/null && fail "the look stays when it is taken off"
 "$bin" fetch /test_site/a_book/test_publisher_book.pdf >/dev/null 2>&1 && fail "a PDF is given that the site does not show"
 call site_set "$(one "" "../../etc" html a_book)" | grep -q '"error"' || fail "a site takes a book outside the code folder"
 call site_set "$(one "" "$id" html b_book)" | grep -q 'already used' || fail "two sites have one name"
