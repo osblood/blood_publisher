@@ -60,7 +60,7 @@ pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<p
 
 /// The web server with a database around it: the site itself has none, as its answers may be made side by side.
 pub layer Site.Web(p: publisher.catalog.Places, readers: Readers, held: std.sync.Mutex<webrpc.http.Held>): webrpc.http.HttpApi
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio, rpcbin.Caller, sql.Db, store.Place }
+    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio, rpcbin.Caller, sql.Db, store.Place }
 {
     fn http_request(req: webrpc.http.Request) -> webrpc.http.Response fails { rpcbin.Fault } {
         let sites = store.all<publisher.sites.Site>()?
@@ -81,7 +81,7 @@ pub layer Site.Web(p: publisher.catalog.Places, readers: Readers, held: std.sync
 priv layer Site.None: webrpc.Site { fn answer(ask: webrpc.Ask) -> webrpc.Reply fails { rpcbin.Fault } { webrpc.not_found() } }
 
 priv fn with_site(p: publisher.catalog.Places, readers: Readers, sites: Vec<publisher.sites.Site>, link: Option<publisher.links.Link>, held: view std.sync.Mutex<webrpc.http.Held>, notes: view std.sync.Mutex<Vec<publisher.views.Note>>, req: webrpc.http.Request) -> webrpc.http.Response
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault }
+    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault }
 {
     provide { Site.Books(p, readers, sites, link, notes) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_request(req)? } }
 }

@@ -29,7 +29,7 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.Abou
 priv const OURS: u64 = 50
 
 priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place }
+    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place }
 {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         if index < OURS {
@@ -79,7 +79,7 @@ priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
 
 /// The tasks beside the server: they end with it.
 priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers, line: view std.sync.Mutex<publisher.publish.Line>, held: view std.sync.Mutex<webrpc.http.Held>, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
-    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
+    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
 {
     provide { rpcbin.Live.On(bus.state, bus.due) } {
         scope {
@@ -97,7 +97,7 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
 
 /// What lasts as long as the server.
 priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers) -> u8
-    needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
+    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
@@ -114,7 +114,7 @@ priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Re
 
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve(about: command_line.About) -> u8
-    needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
+    needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
 {
     let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
     let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME" }
@@ -223,7 +223,7 @@ priv fn call(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Fs,
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         // All of services/blood_publisher is in this program: see gen/carried.blood.
         let about = about(provide { Inside } { carried() })
