@@ -1,6 +1,6 @@
 # CLI Reference and Service Operations
 
-`hpub` is a single-binary Hero program: it acts both as the background daemon (`hpub --server`) and as the administrative command-line client talking to the running service over `rpc_bin.sock`.
+`hpub` is a single-binary Hero app: it acts both as the background daemon (`hpub --server`) and as the administrative command-line client talking to the running service over `rpc_bin.sock`.
 
 ## Publisher Commands
 
