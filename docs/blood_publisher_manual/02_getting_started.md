@@ -48,7 +48,7 @@ To manage a publisher running on another Hero:
 
 ## Step 3: Publish Your First Book
 
-You can publish any book in three equivalent ways:
+You can publish any book in two ways:
 
 1. **In the Publisher app:** Switch to **All books**, search for a book by title or repository, and click **Publish**.
 2. **With `hpub`:** Pass either the book's canonical ID or its local directory path:
@@ -58,11 +58,7 @@ cd ~/hero/code/blood_publisher/docs/blood_publisher_manual
 hpub publish .
 ```
 
-3. **Directly with `hdocs`:** Building an ebook automatically notifies `blood_publisher` unless `--no-publish` is passed:
-
-```sh
-hdocs build . --format ebook
-```
+`hdocs build` alone makes files for you, and publishes nothing. A book that is published already is made again when its sources are newer.
 
 When `hpub publish` finishes, it prints the published HTTP path (for example `/blood_publisher/docs/blood_publisher_manual.html`).
 

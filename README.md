@@ -19,8 +19,8 @@ hpub sites                      # the pages with chosen books, and what is missi
 `hpub --help` has all commands. The program is `hpub`, also in hero_proc; the service, its socket and its
 data keep the name `blood_publisher`.
 
-**`hdocs build` also publishes a book that was not published before.** It is then on the page `/`, for who may
-read all books. Build with `--no-publish` when that is not wanted, or take it away with `hpub remove`.
+**`hdocs build` alone publishes nothing.** `hpub publish` does, and then the book is on the page `/`, for who may
+read all books. `hpub remove` takes it away. A book that is published is made again when its sources are newer.
 
 ## What is a book
 
@@ -42,7 +42,7 @@ Each page is compressed once, when it is made (`<page>.html.gz` beside it). A br
 so neither this service nor hero_proxy compresses for each reader.
 
 Publishing never changes a source: it runs `hdocs build --keep-source`, so it needs an `hdocs` that
-has that option. A build by hand without it repairs names, links and headings in the book's folder.
+takes that option. The `hdocs` in Blood changes no source in any case.
 
 ## Sites: chosen books at one address
 
