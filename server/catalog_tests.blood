@@ -2,7 +2,7 @@
 namespace publisher.catalog
 
 test "a book in the style of another one has files of its own" {
-    let p = Places { code: "/c", data: "/d" }
+    let p = Places { code: "/c", data: "/d", hidden: [] }
     let id = styled("r/docs/a", .Some("h/docs/red"))
     assert both_of(id) == ("r/docs/a", "h/docs/red") && both_of("r/docs/a") == ("r/docs/a", "")
     assert styled("r/docs/a", .None) == "r/docs/a" && styled("r/docs/a", .Some("r/docs/a")) == "r/docs/a"
@@ -23,7 +23,7 @@ test "only books in a marked folder, at most three deep in a repository" {
             "/c/norepo/docs/.collection_docs", "/c/norepo/docs/b/booklet.toml"] { put(f, "")? }
         put("/c/r/docs/b/booklet.toml", "title = \"The B\"\n[toc]\ndepth = 3\n")?
         put("/c/r/x/y/.collection_docs", "named\n")?
-        let p = Places { code: "/c", data: "/d" }
+        let p = Places { code: "/c", data: "/d", hidden: [] }
         let ids = [b.id.clone() for b in all_books(p)]
         assert ids == ["own/s/docs/b", "r/docs/b", "r/docs/more/in", "r/x/y/two", "r/x/y2/z/three"]
         assert scan(p).len() == 5
@@ -39,4 +39,14 @@ test "only books in a marked folder, at most three deep in a repository" {
         let .Some(new) = find(p, "r/docs/b") else { assert false; return }
         assert !new.stale
     }
+}
+
+test "a repository that the index leaves out" {
+    let p = Places { code: "/c", data: "/d", hidden: ["hero_", "www_"] }
+    assert p.hides("hero_proc")
+    assert p.hides("lhumina_code/hero_proc")
+    assert p.hides("www_blood_os")
+    assert !p.hides("blood_proc")
+    assert !p.hides("my_hero_proc")
+    assert !(Places { code: "/c", data: "/d", hidden: [] }).hides("hero_proc")
 }

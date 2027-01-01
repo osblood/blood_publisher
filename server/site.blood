@@ -53,7 +53,7 @@ pub layer Site.Books(p: publisher.catalog.Places, readers: Readers, sites: Vec<p
         }
         if refusal(ask, readers, rpcbin.Caller.who()) is .Some(no) { return no }
         if ask.path == "/_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.NEWS) } else { webrpc.read_only() } }
-        if ask.path == "/" && (ask.method == "GET" || ask.method == "HEAD") { return index(publisher.catalog.all_books(p)) }
+        if ask.path == "/" && (ask.method == "GET" || ask.method == "HEAD") { return index([b.clone() for b in publisher.catalog.all_books(p) if !p.hides(b.repo)]) }
         webrpc.files([webrpc.Mount { at: "/", folder: p.site(), listing: true, headers: [webrpc.header(MARK, "1"), webrpc.header("x-content-type-options", "nosniff")] }], ask)
     }
 }
@@ -86,7 +86,7 @@ priv fn with_site(p: publisher.catalog.Places, readers: Readers, sites: Vec<publ
     provide { Site.Books(p, readers, sites, link, notes) } { provide { webrpc.http.HttpApi.Live(held) } { webrpc.http.HttpApi.http_request(req)? } }
 }
 
-/// All books by repository; one that is not published has no link.
+/// The books by repository; one that is not published has no link.
 priv fn index(books: Vec<publisher.books.Book>) -> webrpc.Reply {
     let out = ""
     let repo = ""

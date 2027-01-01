@@ -11,6 +11,16 @@ pub struct Places {
     pub code: str,
     /// Its own folder: `books/` is the site, `made/` says when a book was made.
     pub data: str,
+    /// How the names begin of repositories that the page `/` leaves out. Their books stay where they are.
+    pub hidden: Vec<str>,
+}
+
+/// Whether the page `/` leaves this repository out. Of `<owner>/<repo>` the last part counts.
+pub fn Places.hides(p: Places, repo: str) -> bool {
+    let parts = repo.split("/")
+    let name = parts[parts.len() - 1].clone()
+    for h in p.hidden { if name.starts_with(h) { return true } }
+    false
 }
 
 /// A book in the style of another one is made apart, and called `<book>|<style>`: the page of the book itself stays.

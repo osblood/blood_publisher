@@ -9,6 +9,8 @@ priv const ABOUT: str = "Finds the books in your repositories and publishes them
 priv const WORKERS: u64 = 3
 /// `user:password`, more than one with spaces between; or `open`.
 priv const LOGINS: str = "BLOOD_PUBLISHER_LOGINS"
+/// How the names begin of repositories that the page `/` leaves out, with spaces between.
+priv const HIDDEN: str = "BLOOD_PUBLISHER_HIDDEN"
 
 priv const OWN: str = "
   list [TEXT]          the books; * is published, ! is older than its sources
@@ -65,14 +67,14 @@ pub fn all_methods(service: str) -> Vec<rpcbin.Method> {
     all
 }
 
-/// Kept by hero_router; `lab` reads it. None, or no lab: nobody comes in through a door.
-priv fn setting() -> str needs { std.sys.Process, std.sys.Stdio } {
+/// Kept by hero_router; `lab` reads it. `without`: what it means that there is none, or no lab.
+priv fn setting(name: str, without: str) -> str needs { std.sys.Process, std.sys.Stdio } {
     let c = std.sys.command("lab")
-    c.args = ["secrets", "get", LOGINS]
+    c.args = ["secrets", "get", name.clone()]
     c.timeout_ns = 20_000_000_000
     try { return std.sys.Process.run(c)?.stdout.clone() } catch {
-        std.sys.Nonzero { .. } => std.sys.Stdio.eprintln("$LOGINS is not set: nobody comes in through a door of a proxy"),
-        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("lab does not say what $LOGINS is ($kind): nobody comes in through a door of a proxy"),
+        std.sys.Nonzero { .. } => std.sys.Stdio.eprintln("$name is not set: $without"),
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("lab does not say what $name is ($kind): $without"),
     }
     ""
 }
@@ -117,11 +119,11 @@ priv fn serve(about: command_line.About) -> u8
     needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
 {
     let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
-    let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME" }
+    let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME", hidden: [w.clone() for w in setting(HIDDEN, "the index shows every repository").trim().split(" ") if !w.is_empty()] }
     let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about.commit_bytes(), methods: all_methods(NAME), carried: about.carried.clone() }
     try {
         std.sys.Fs.make_dir_all(p.site())?
-        let who_reads = readers(setting())
+        let who_reads = readers(setting(LOGINS, "nobody comes in through a door of a proxy"))
         provide { sql.sqlite.Open("${p.data}/$NAME.sqlite", readers: 4), store.Place.Is(NAME, 0) } {
             store.make_tables()?
             publisher.sites.open_rows()?

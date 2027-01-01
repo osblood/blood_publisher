@@ -71,6 +71,7 @@ After binding the domain:
 | `PATH_CODE` | `~/hero/code` | Root directory scanned for Git repositories and `.collection_docs` collections. |
 | `PATH_VAR` | `~/hero/var` | Parent directory for `$PATH_VAR/blood_publisher/` state and published pages. |
 | `BLOOD_PUBLISHER_LOGINS` *(secret)* | *(unset)* | Controls proxy access to `/`: unset = deny, `user:pass ...` = Basic Auth, `open` = public. Read at startup (`hpub --restart` after changes). |
+| `BLOOD_PUBLISHER_HIDDEN` *(setting)* | *(unset)* | How the names begin of repositories that `/` leaves out, e.g. `hero_ old_`. Their books stay published. Read at startup. |
 | `FORGE_TOKEN` *(secret)* | *(required for pull)* | Forgejo API token read via `lab secrets get FORGE_TOKEN` during `repo_pull`. |
 
 <!-- mdbooklet:page-break -->

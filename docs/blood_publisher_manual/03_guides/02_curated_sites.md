@@ -96,3 +96,15 @@ Apply changes by updating the secret and restarting `hpub`:
 lab secrets set BLOOD_PUBLISHER_LOGINS "ann:strongpass bob:anotherpass"
 hpub --restart
 ```
+
+### Leaving repositories out of `/`
+
+`/` has one section per repository. To leave some out, say how their names begin, with spaces between:
+
+```sh
+lab secrets set BLOOD_PUBLISHER_HIDDEN "hero_"
+hpub --restart
+```
+
+Their books stay published: the pages keep their addresses, and sites and links that use them keep working. `hpub list`
+and the app still show them.

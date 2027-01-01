@@ -124,6 +124,9 @@ The page `/` has every book of this Hero. This Hero itself and its admins, alway
 
 It is read at the start: `hpub --restart` after a change.
 
+`lab secrets set BLOOD_PUBLISHER_HIDDEN "hero_ old_"` leaves the repositories out of the page `/` whose names begin
+like that. Their books stay published at their own addresses, on sites and in links. Also read at the start.
+
 ## On the web
 
 The service has no port. [hero_proxy](https://forge.ourworld.tf/lhumina_code/hero_proxy) puts a name
