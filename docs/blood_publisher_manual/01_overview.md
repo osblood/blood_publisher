@@ -2,6 +2,8 @@
 
 **Blood Publisher** (`blood_publisher`, CLI binary `hpub`) discovers Markdown books across your Hero repositories, builds them into single-file web pages and PDFs with `hdocs`, and serves them over binary HTTP RPC with automatic live reload, curated reader sites, unguessable secret links, and privacy-first reading analytics.
 
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hpub` is one of them.
+
 When a book's sources change on disk or on the Forge, Publisher rebuilds it in the background without touching your source files and notifies open reader tabs over Server-Sent Events (SSE) so browsers reload in place at the reader's current position.
 
 ## What Blood Publisher Does
