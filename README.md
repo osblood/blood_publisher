@@ -70,7 +70,7 @@ their folders changes.
 It needs an `hdocs` that knows `--style-from`.
 
 Make them in the app **Publisher** of the Navigator, or with the domain `sites`. The app is inside this
-program (`services/blood_publisher/happs/publisher`; `hpub --meta` shows it), and the Navigator gets it from there. The app also works from another Hero:
+program (`services/blood_publisher/happs2/publisher`; `hpub --meta` shows it), and the Navigator gets it from there. The app also works from another Hero:
 
 1. On the Hero of the publisher, give the router key of the other one access to the service `blood_publisher`
    (`access_grant_set` of hero_router, or its Remote page).
@@ -153,8 +153,8 @@ The web server over binary RPC is the library `webrpc` of `blood_lib`.
 
 ## Work on it
 
-`make check` and `make happ-check` before a push. The screens are in `happs` (hero_navigator) and `happs2` (the Blood
-Navigator); `make happ-check` only looks at `happs`.
+`make check` and `make happ-check` before a push. The screens are in `happs2`, for the Blood
+Navigator; `make happ-check` checks them with `hnav --check`.
 
 `make run && make test-integration` tests the running service with a small book of its own, which it takes
 away again.

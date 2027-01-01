@@ -36,7 +36,7 @@ In `hpub list`, each line begins with a status marker:
 Launch the Publisher app directly with `hnav --app` during local work, or open **Publisher** from Hero Navigator's app launcher (which fetches the embedded happ directly from `hpub --meta`):
 
 ```sh
-hnav --app ~/hero/code/blood_publisher/services/blood_publisher/happs/publisher --light
+hnav --app ~/hero/code/blood_publisher/services/blood_publisher/happs2/publisher --light
 ```
 
 To manage a publisher running on another Hero:

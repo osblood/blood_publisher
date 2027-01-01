@@ -6,7 +6,7 @@ override OSCHEMA = scripts/oschema.sh
 
 ##@ blood_publisher
 .PHONY: happ-check docs-check docs-build
-happ-check: ## Check the screens against the service that runs here (first: make run)
+happ-check: ## Check the screens with hnav
 	@scripts/happ_check.sh
 
 docs-check: ## Check the manual chapter order

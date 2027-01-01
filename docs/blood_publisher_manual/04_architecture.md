@@ -1,6 +1,6 @@
 # Architecture and Runtime Design
 
-Blood Publisher is a single native Blood binary (`hpub`) combining a multi-domain binary RPC server, an embedded HTTP-over-RPC web server (`webrpc`), four background worker loops, SQLite-backed persistence, and the embedded Hero Navigator app (`happs/publisher`).
+Blood Publisher is a single native Blood binary (`hpub`) combining a multi-domain binary RPC server, an embedded HTTP-over-RPC web server (`webrpc`), four background worker loops, SQLite-backed persistence, and the embedded Hero Navigator app (`happs2/publisher`).
 
 ## Contract Surface Across Domains
 

@@ -36,6 +36,8 @@ query sites = blood_publisher.sites.site_list_full()
 query books = blood_publisher.books.book_list(filter={})
 let mine = sites.?value.orValue([]).filter(s, s.name == name)
 let there = size(mine) > 0
+# The form has what is stored. Before that it is empty, and saving it would wipe the site.
+let ready = name != "" and filled == name
 query gaps = blood_publisher.sites.site_check(site_name=name)
     when there
 query users = blood_publisher.sites.site_login_list(site_name=name)
@@ -85,7 +87,7 @@ action drop_login(who: string) = call blood_publisher.sites.site_login_delete(lo
     on err: toast danger ("Could not take the login away: " + err.message)
 
 every 1s
-    if there and filled != name and not dirty
+    if there and filled != name and not dirty and not sites.loading and not sites.?error.hasValue()
         set filled = name
         set f_name = name
         set title = mine.map(s, string(s.title)).join("")
@@ -101,7 +103,7 @@ Column gap=4 padding=5
             on click: go main
         Button "Who read it" icon="bar-chart"
             on click: go readers(link="", site=name)
-        Button (save.running ? "Saving…" : "Save") tone=primary disabled=(not dirty or save.running or f_name.trim() == "" or title.trim() == "")
+        Button (save.running ? "Saving…" : "Save") tone=primary disabled=(not ready or not there or sites.loading or not dirty or save.running or f_name.trim() == "" or title.trim() == "")
             on click: save()
     LoadError of=sites title="Could not read the site" method="blood_publisher.sites.site_list_full" retry=true
         on retry: reload sites
@@ -112,92 +114,97 @@ Column gap=4 padding=5
         Row
             Button "Look again" size=sm
                 on click: reload gaps
-    SettingsGroup "The page" description="Its title, its address, and whether readers can see it."
-        Field "Title"
-            TextInput value<=>title
-                on input: set dirty = true
-        Field "Address" hint="Small letters, digits, _ and -."
-            TextInput value<=>f_name mono=true
-                on input: set dirty = true
-        Switch label="On: readers can open it" value<=>enabled
-            on change: set dirty = true
-        Switch label="Everybody may read, without a login" value<=>is_open
-            on change: set dirty = true
-        Field "Look like" hint="The page and all its books take the template and the colours of this book. Empty: each book has its own."
-            SearchSelect options=known.map(k, {key=k.id, label=k.title, sub=k.repo}) multi=false value=(style_from == "" ? [] : [style_from]) placeholder="Type a title or a repository"
-                on change
-                    set style_from = value.first().orValue("")
-                    set dirty = true
-    for sec in sections key sec max 40
-        Card title=sec
-            Column gap=2
-                for r in rows.filter(x, x.section == sec) key r.path max 200
-                    Row gap=3 align=center
-                        Column grow=1
-                            Text (r.title != "" ? r.title : known.filter(k, k.id == r.book).map(k, k.title).first().orValue(r.book)) weight=medium
-                            Text (r.book + "  →  " + r.path + "/") tone=mut size=12 mono=true
-                        Pill (r.form == "both" ? "Page and PDF" : (r.form == "html" ? "Page only" : "PDF only"))
-                        Button "Up" size=sm disabled=(rows.filter(x, x.section == sec).map(x, x.path).first().orValue("") == r.path)
-                            on click
-                                set rows = rows.filter(x, x.section != sec) + moved_up(rows.filter(x, x.section == sec), rows.filter(x, x.section == sec).map(x, x.path).indexOf(r.path))
-                                set dirty = true
-                        Button "Change" size=sm
+    if not ready and sites.?value.hasValue() and not sites.loading and not there
+        EmptyState ("There is no site at /" + name + "/") icon="book"
+    elif not ready
+        Skeleton rows=8
+    else
+        SettingsGroup "The page" description="Its title, its address, and whether readers can see it."
+            Field "Title"
+                TextInput value<=>title
+                    on input: set dirty = true
+            Field "Address" hint="Small letters, digits, _ and -."
+                TextInput value<=>f_name mono=true
+                    on input: set dirty = true
+            Switch label="On: readers can open it" value<=>enabled
+                on change: set dirty = true
+            Switch label="Everybody may read, without a login" value<=>is_open
+                on change: set dirty = true
+            Field "Look like" hint="The page and all its books take the template and the colours of this book. Empty: each book has its own."
+                SearchSelect options=known.map(k, {key=k.id, label=k.title, sub=k.repo}) multi=false value=(style_from == "" ? [] : [style_from]) placeholder="Type a title or a repository"
+                    on change
+                        set style_from = value.first().orValue("")
+                        set dirty = true
+        for sec in sections key sec max 40
+            Card title=sec
+                Column gap=2
+                    for r in rows.filter(x, x.section == sec) key r.path max 200
+                        Row gap=3 align=center
+                            Column grow=1
+                                Text (r.title != "" ? r.title : known.filter(k, k.id == r.book).map(k, k.title).first().orValue(r.book)) weight=medium
+                                Text (r.book + "  →  " + r.path + "/") tone=mut size=12 mono=true
+                            Pill (r.form == "both" ? "Page and PDF" : (r.form == "html" ? "Page only" : "PDF only"))
+                            Button "Up" size=sm disabled=(rows.filter(x, x.section == sec).map(x, x.path).first().orValue("") == r.path)
+                                on click
+                                    set rows = rows.filter(x, x.section != sec) + moved_up(rows.filter(x, x.section == sec), rows.filter(x, x.section == sec).map(x, x.path).indexOf(r.path))
+                                    set dirty = true
+                            Button "Change" size=sm
+                                on click
+                                    set form_of = sec
+                                    set was = r.path
+                                    set f_book = r.book
+                                    set f_path = r.path
+                                    set f_title = r.title
+                                    set f_line = r.line
+                                    set f_form = r.form
+                                    set f_picture = r.picture
+                            Button "Remove" size=sm
+                                on click
+                                    set rows = rows.filter(x, x.path != r.path)
+                                    set dirty = true
+                    empty
+                        Text "No books in this section yet" tone=mut
+                    Row gap=2
+                        Button "Add book" size=sm icon="plus"
                             on click
                                 set form_of = sec
-                                set was = r.path
-                                set f_book = r.book
-                                set f_path = r.path
-                                set f_title = r.title
-                                set f_line = r.line
-                                set f_form = r.form
-                                set f_picture = r.picture
-                        Button "Remove" size=sm
+                                set was = ""
+                                set f_book = ""
+                                set f_path = ""
+                                set f_title = ""
+                                set f_line = ""
+                                set f_form = "both"
+                                set f_picture = ""
+                        Button "Remove section" size=sm
                             on click
-                                set rows = rows.filter(x, x.path != r.path)
+                                set sections = sections.filter(x, x != sec)
+                                set rows = rows.filter(x, x.section != sec)
                                 set dirty = true
-                empty
-                    Text "No books in this section yet" tone=mut
-                Row gap=2
-                    Button "Add book" size=sm icon="plus"
-                        on click
-                            set form_of = sec
-                            set was = ""
-                            set f_book = ""
-                            set f_path = ""
-                            set f_title = ""
-                            set f_line = ""
-                            set f_form = "both"
-                            set f_picture = ""
-                    Button "Remove section" size=sm
-                        on click
-                            set sections = sections.filter(x, x != sec)
-                            set rows = rows.filter(x, x.section != sec)
-                            set dirty = true
-    Row gap=2 align=end
-        TextInput value<=>new_section placeholder="Introduction" label="New section"
-        Button "Add section" disabled=(new_section.trim() == "" or new_section.trim() in sections)
-            on click
-                set sections = sections + [new_section.trim()]
-                set new_section = ""
-                set dirty = true
-    SettingsGroup "Readers" description="Who may read when the site is not for everybody. A password cannot be looked up later, only set again."
-        for u in users.?value.orValue([]) key u max 200
-            Row gap=2 align=center
-                Column grow=1
-                    Text u weight=medium
-                Button "Take away" size=sm
-                    on click: drop_login(who=u)
-        empty
-            Text "Nobody has a login yet" tone=mut
         Row gap=2 align=end
-            TextInput value<=>user label="User"
-            SecretInput value<=>password label="Password"
-            Button "Set login" disabled=(user.trim() == "" or password == "" or add_login.running)
-                on click: add_login()
-    SettingsGroup "Delete this site" description="The page goes away. The books and their sources stay."
-        Row
-            Button "Delete site…" tone=danger icon="trash"
-                on click: set deleting = true
+            TextInput value<=>new_section placeholder="Introduction" label="New section"
+            Button "Add section" disabled=(new_section.trim() == "" or new_section.trim() in sections)
+                on click
+                    set sections = sections + [new_section.trim()]
+                    set new_section = ""
+                    set dirty = true
+        SettingsGroup "Readers" description="Who may read when the site is not for everybody. A password cannot be looked up later, only set again."
+            for u in users.?value.orValue([]) key u max 200
+                Row gap=2 align=center
+                    Column grow=1
+                        Text u weight=medium
+                    Button "Take away" size=sm
+                        on click: drop_login(who=u)
+            empty
+                Text "Nobody has a login yet" tone=mut
+            Row gap=2 align=end
+                TextInput value<=>user label="User"
+                SecretInput value<=>password label="Password"
+                Button "Set login" disabled=(user.trim() == "" or password == "" or add_login.running)
+                    on click: add_login()
+        SettingsGroup "Delete this site" description="The page goes away. The books and their sources stay."
+            Row
+                Button "Delete site…" tone=danger icon="trash"
+                    on click: set deleting = true
     Confirm open=deleting title=("Delete " + title + "?") effect="Readers can no longer open this page. The books stay." object=[["Site", "/" + name + "/"]] verb="Delete site"
         on confirm: remove()
         on cancel: set deleting = false

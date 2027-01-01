@@ -126,11 +126,14 @@ Column gap=4 padding=5
     elif tab == "links"
         LoadError of=links title="Could not read the links" method="blood_publisher.links.link_list_full" retry=true
             on retry: reload links
+        LoadError of=address title="Could not read the address" method="blood_publisher.links.address_get" retry=true
+            on retry: reload address
         if address.?value.hasValue() and base == ""
             Alert "Say first at which address people reach this publisher: the links start with it." tone=warning
         Row gap=2 align=center
             Text ("Links start with " + (base == "" ? "nothing yet" : base)) tone=mut size=12
-            Button "Change" size=sm
+            # Not before the address is read: an empty one would be saved over it.
+            Button "Change" size=sm disabled=(address.loading or address.?error.hasValue() or not address.?value.hasValue())
                 on click
                     set f_address = base
                     set editing_address = true

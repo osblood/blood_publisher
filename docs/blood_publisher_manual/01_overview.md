@@ -20,7 +20,7 @@ When a book's sources change on disk or on the Forge, Publisher rebuilds it in t
 
 ## The Publisher App in Hero Navigator
 
-Blood Publisher ships its native desktop interface (`services/blood_publisher/happs/publisher`) embedded inside the `hpub` binary. Hero Navigator (`hnav`) loads the app directly from the running service, whether the publisher runs on your local machine or on a remote Hero granted access via `hero_router`.
+Blood Publisher ships its native desktop interface (`services/blood_publisher/happs2/publisher`) embedded inside the `hpub` binary. Hero Navigator (`hnav`) loads the app directly from the running service, whether the publisher runs on your local machine or on a remote Hero granted access via `hero_router`.
 
 <!-- mdbooklet:image width="100%" align="center" caption="Figure 1: The Sites tab in Publisher shows curated reader portals, book counts, access mode, active state, and the Forge auto-refresh schedule." -->
 ![Publisher Sites overview](./img/02_sites_overview.png)
