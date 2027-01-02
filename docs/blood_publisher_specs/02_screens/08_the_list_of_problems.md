@@ -1,4 +1,4 @@
-# Problems
+# The list of problems
 
 ![The tab Problems](../svg/screen_problems.svg)
 
