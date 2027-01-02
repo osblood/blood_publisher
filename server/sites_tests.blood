@@ -47,9 +47,9 @@ test "a site in the style of another book" {
 }
 
 test "a password is kept as a hash of its own" {
-    let a = hashed("s1", std.bytes.of_str("secret"))
-    assert a == hashed("s1", std.bytes.of_str("secret"))
-    assert a != hashed("s2", std.bytes.of_str("secret")) && a != hashed("s1", std.bytes.of_str("secreT"))
+    let a = hashed("s1", std.bytes.of_str("secret"), 10)
+    assert a == hashed("s1", std.bytes.of_str("secret"), 10)
+    assert a != hashed("s2", std.bytes.of_str("secret"), 10) && a != hashed("s1", std.bytes.of_str("secreT"), 10)
     assert !a.contains("secret")
 }
 

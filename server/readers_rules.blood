@@ -1,0 +1,4 @@
+/// The rules of `readers` that its schema cannot say.
+namespace publisher.readers
+
+impl store.Rules for Reader {}

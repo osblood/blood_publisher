@@ -6,7 +6,7 @@ test "a book in the style of another one has files of its own" {
     let id = styled("r/docs/a", .Some("h/docs/red"))
     assert both_of(id) == ("r/docs/a", "h/docs/red") && both_of("r/docs/a") == ("r/docs/a", "")
     assert styled("r/docs/a", .None) == "r/docs/a" && styled("r/docs/a", .Some("r/docs/a")) == "r/docs/a"
-    assert p.page_of(id) == "/d/styled/books/h/docs/red/r/docs/a.html" && p.page_of("r/docs/a") == "/d/books/r/docs/a.html"
+    assert p.page_of(id) == "/d/temp/styled/books/h/docs/red/r/docs/a.html" && p.page_of("r/docs/a") == "/d/temp/books/r/docs/a.html"
     assert p.pdf_of(id) != p.pdf_of("r/docs/a") && p.stamp_of(id) != p.stamp_of("r/docs/a") && p.reader_of(id) != p.reader_of("r/docs/a")
 }
 

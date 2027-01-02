@@ -21,14 +21,14 @@ had_marker=0; [ -e docs/.collection_docs ] && had_marker=1
 mkdir -p "$book"
 [ $had_marker = 1 ] || touch docs/.collection_docs
 site=
-call() { # call METHOD PARAMS [DOMAIN]: as JSON through hero_router, as an app does it
+call() { # call METHOD PARAMS [DOMAIN] [SERVICE]: as JSON through hero_router, as an app does it
     curl -s -m 20 --unix-socket "${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/hero_router/rpc.sock" -H 'content-type: application/json' \
-        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/$name/api/${3:-sites}/rpc"
+        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "http://local/local/${4:-$name}/api/${3:-sites}/rpc"
 }
 said() { # the result is this; else the whole answer is shown
     local got; got=$(cat); case $got in *"\"result\":$1"*) ;; *) echo "answer: $got" >&2; return 1 ;; esac
 }
-clean() { [ -z "${link:-}" ] || call link_delete "{\"sid\":\"$link\"}" links >/dev/null || true; [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book" "$look" "${PATH_VAR:-$HOME/hero/var}/$name"/styled/*/"$(basename "$PWD")/docs/test_publisher_look"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
+clean() { [ -z "${link:-}" ] || call link_delete "{\"sid\":\"$link\"}" links >/dev/null || true; [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" >/dev/null || true; [ -z "$id" ] || "$bin" remove "$id" >/dev/null 2>&1 || true; rm -rf "$book" "$look" "${PATH_VAR:-$HOME/hero/var}/$name"/temp/styled/*/"$(basename "$PWD")/docs/test_publisher_look"; [ $had_marker = 1 ] || rm -f docs/.collection_docs; rmdir docs 2>/dev/null || true; }
 trap clean EXIT
 printf 'title = "test_ publisher book"\n' > "$book/booklet.toml"
 printf '# One\n\nfirst words\n' > "$book/01_one.md"
@@ -166,11 +166,15 @@ link=
 "$bin" fetch /test_site/ 2>/dev/null | grep "test_ site" >/dev/null || fail "the site is gone after a restart"
 # hero_router may say for a moment that the service is not there.
 for _ in $(seq 100); do call site_login_list '{"site_name":"test_site"}' | grep -q '"result"' && break; sleep 0.1; done
-logins=${PATH_VAR:-$HOME/hero/var}/$name/logins
+reader_rows() { call repo_find_files "{\"req\":{\"repo_name\":\"publisher\",\"pattern\":\"_osis/publisher/system/readers/*\",\"directory\":\"_osis/publisher/system/readers\"}}" repo blood_foundry | grep -o '"path"' | wc -l; }
+logins=$(reader_rows)
 call site_login_set '{"login":{"site_name":"test_site","user":"test_u","password":"test_p"}}' | said true || fail "the login is not set"
-[ -f "$logins/$site" ] || fail "the login is not kept"
+for _ in $(seq 50); do [ "$(reader_rows)" = $((logins + 1)) ] && break; sleep 0.1; done
+[ "$(reader_rows)" = $((logins + 1)) ] || fail "the login does not come in Foundry"
+[ "$(visit GET /test_site/ | head -1)" = 401 ] || fail "the site is open"
 call site_delete "{\"sid\":\"$site\"}" | said true || fail "the site is not deleted"
-[ ! -e "$logins/$site" ] || fail "the logins of a deleted site are kept"
+for _ in $(seq 50); do [ "$(reader_rows)" = "$logins" ] && break; sleep 0.1; done
+[ "$(reader_rows)" = "$logins" ] || fail "the logins of a deleted site are kept"
 site=
 "$bin" fetch /test_site/ >/dev/null 2>&1 && fail "a deleted site is still served"
 "$bin" fetch "/$id.html" 2>/dev/null | grep "other words" >/dev/null || fail "the page is gone after a restart"
@@ -181,7 +185,7 @@ printf '%%PDF-1.7\n' > "$book/ready.pdf"
 "$bin" publish "$book" >/dev/null || fail "a finished book is refused"
 for _ in $(seq 50); do [ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] && break; sleep 0.1; done
 [ "$("$bin" fetch "/$id.html" 2>/dev/null)" = "<p>as it came</p>" ] || fail "a finished book is not shown as it is"
-packed=${PATH_VAR:-$HOME/hero/var}/$name/books/$id.html.gz
+packed=${PATH_VAR:-$HOME/hero/var}/$name/temp/books/$id.html.gz
 [ "$(gzip -dc "$packed")" = "<p>as it came</p>" ] || fail "its compressed copy is not the same"
 "$bin" remove "$id" | grep -q removed || fail "it is not removed"
 [ ! -e "$packed" ] || fail "the compressed copy of a removed page is kept"

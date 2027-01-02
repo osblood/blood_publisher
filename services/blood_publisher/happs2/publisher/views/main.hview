@@ -5,6 +5,8 @@ use blood_publisher.sites
 use blood_publisher.books
 use blood_publisher.publish
 use blood_publisher.links
+use blood_publisher.brands
+use blood_publisher.sources
 
 state tab: string = "sites" route
 state adding: bool = false
@@ -25,9 +27,31 @@ state made: [{name: string, token: string}] = []
 state editing_address: bool = false
 state f_address: string = ""
 
+# The form for a new brand, and the one for a source; `s_sid` is "" for a new one.
+state branding: bool = false
+state b_name: string = ""
+state b_from: string = ""
+state sourcing: bool = false
+state s_sid: string = ""
+state s_name: string = ""
+state s_kind: string = "git"
+state s_at: string = ""
+state s_branch: string = ""
+state s_path: string = ""
+state s_on: bool = true
+
 query sites = blood_publisher.sites.site_list_full()
 query books = blood_publisher.books.book_list(filter={})
     when tab != "sites"
+query brands = blood_publisher.brands.brand_list()
+    when tab == "brands"
+query sources = blood_publisher.sources.source_list_full()
+    when tab == "sources"
+query states = blood_publisher.sources.source_states()
+    when tab == "sources"
+    refresh every 10s
+query temp = blood_publisher.publish.temp_get()
+    when tab == "sources"
 query links = blood_publisher.links.link_list_full()
     when tab == "links"
 query uses = blood_publisher.links.link_uses()
@@ -74,6 +98,42 @@ action check_forge = call blood_publisher.publish.repo_pull()
         reload books
     on err: toast danger ("Could not check the repositories: " + err.message)
 
+action make_brand = call blood_publisher.brands.brand_new(req={name=b_name.trim(), from=b_from})
+    on ok
+        set branding = false
+        go brand(name=b_name.trim())
+    on err: toast danger ("Could not make the brand: " + err.message)
+
+let places = sources.?value.orValue([])
+let stands = states.?value.orValue([])
+
+action sync(name: string) = call blood_publisher.sources.source_sync(name=name)
+    on ok
+        toast success "Up to date"
+        reload states
+    on err: toast danger ("Could not take what is new: " + err.message)
+
+action keep_source = call blood_publisher.sources.source_set(data={sid=(s_sid == "" ? "0000" : s_sid), name=s_name.trim(), kind=(s_kind == "folder" ? "folder" : (s_kind == "foundry" ? "foundry" : "git")), at=s_at.trim(), branch=(s_kind == "git" ? s_branch.trim() : ""), path=(s_kind == "folder" ? "" : s_path.trim()), enabled=s_on})
+    on ok
+        set sourcing = false
+        reload sources
+        sync(name=s_name.trim())
+    on err: toast danger ("Not saved: " + err.message)
+
+action drop_source(sid: string, name: string) = call blood_publisher.sources.source_delete(sid=sid)
+    confirm {title="Take away the source " + name + "?", effect="Its books are not there any more. What it points at stays as it is.", verb="Take away"}
+    on ok
+        set sourcing = false
+        reload sources
+        reload states
+    on err: toast danger ("Could not take it away: " + err.message)
+
+action clean = call blood_publisher.publish.temp_clean()
+    on ok
+        toast success (string(result) + " files are gone")
+        reload temp
+    on err: toast danger ("Could not clean up: " + err.message)
+
 action publish(book: string) = call blood_publisher.publish.book_publish(book=book)
     on ok
         toast success "The page is being made"
@@ -103,7 +163,7 @@ Column gap=4 padding=5
                 set new_name = ""
                 set new_title = ""
                 set adding = true
-    Segmented options=["sites", "links", "books"] labels=["Sites", "Secret links", "All books"] value<=>tab
+    Segmented options=["sites", "links", "brands", "sources", "books"] labels=["Sites", "Secret links", "Brands", "Sources", "All books"] value<=>tab
     if tab == "sites"
         LoadError of=sites title="Could not read the sites" method="blood_publisher.sites.site_list_full" retry=true
             on retry: reload sites
@@ -162,6 +222,79 @@ Column gap=4 padding=5
                 CopyButton l.row.url label="Copy" what="the link" size=sm disabled=(base == "")
             empty
                 EmptyState "No links yet. A link opens one book, or a whole site, without a login." icon="link"
+    elif tab == "brands"
+        LoadError of=brands title="Could not read the brands" method="blood_publisher.brands.brand_list" retry=true
+            on retry: reload brands
+        Row gap=2 align=center
+            Column grow=1
+                Text "A brand gives a site other words, colours and pictures. The books stay as they are." tone=mut size=12
+            Button "New brand" icon="plus"
+                on click
+                    set b_name = ""
+                    set b_from = ""
+                    set branding = true
+        Table brands.?value.orValue([]) as b key=b.name placeholder="Find a brand" loading=brands.loading
+            on select: go brand(name=key)
+            Col "Brand" by=b.name
+                Text b.name weight=medium
+            Col "Title" by=b.title
+                Text b.title
+            Col "Used by" by=b.sites.join(" ")
+                Text (size(b.sites) == 0 ? "No site" : b.sites.join(", "))
+            Col "Files" by=size(b.files) align=right
+                Text string(size(b.files))
+            Col "State" by=(size(b.faults) == 0 ? "Good" : "Look at it") filter=true
+                Pill (size(b.faults) == 0 ? "Good" : "Look at it") tone=(size(b.faults) == 0 ? "success" : "warning")
+            empty
+                EmptyState "No brands yet" icon="book"
+    elif tab == "sources"
+        LoadError of=sources title="Could not read the sources" method="blood_publisher.sources.source_list_full" retry=true
+            on retry: reload sources
+        Row gap=2 align=center
+            Column grow=1
+                Text "Books of the repositories in the code folder are always there. Here stand the other places." tone=mut size=12
+            Button (sync.running ? "Taking what is new…" : "Take what is new") disabled=sync.running
+                on click: sync(name="")
+            Button "New source" icon="plus"
+                on click
+                    set s_sid = ""
+                    set s_name = ""
+                    set s_kind = "git"
+                    set s_at = ""
+                    set s_branch = ""
+                    set s_path = ""
+                    set s_on = true
+                    set sourcing = true
+        Table places as s key=s.name placeholder="Find a source" loading=sources.loading
+            on select
+                set s_sid = places.filter(x, x.name == key).map(x, string(x.?sid.orValue("0000"))).join("")
+                set s_name = key
+                set s_kind = places.filter(x, x.name == key).map(x, string(x.kind)).join("")
+                set s_at = places.filter(x, x.name == key).map(x, string(x.at)).join("")
+                set s_branch = places.filter(x, x.name == key).map(x, x.?branch.orValue("")).join("")
+                set s_path = places.filter(x, x.name == key).map(x, x.?path.orValue("")).join("")
+                set s_on = places.exists(x, x.name == key and x.enabled)
+                set sourcing = true
+            Col "Source" by=s.name
+                Text ("@" + s.name) weight=medium
+            Col "Kind" by=s.kind filter=true
+                Text (s.kind == "git" ? "Git" : (s.kind == "foundry" ? "Foundry" : "Folder"))
+            Col "Where" by=s.at
+                Text s.at mono=true size=12
+            Col "Books" align=right sort=false
+                Text stands.filter(x, x.name == s.name).map(x, string(x.books)).join("")
+            Col "State" sort=false
+                Text (not s.enabled ? "Off" : (stands.exists(x, x.name == s.name and x.?error.hasValue()) ? stands.filter(x, x.name == s.name).map(x, x.?error.orValue("")).join("") : "Good")) size=12
+            empty
+                EmptyState "No other sources. Add a git repository, one of Foundry, or a folder." icon="book"
+        if temp.?value.hasValue()
+            Card title="Temp space"
+                Row gap=3 align=center
+                    Column grow=1
+                        Text ("All pages and PDFs: " + string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).files) + " files, " + string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).bytes / 1000000) + " MB")
+                        Text (string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).unused) + " are not used any more. They go by themselves within the hour.") tone=mut size=12
+                    Button "Clean up now" disabled=clean.running
+                        on click: clean()
     else
         LoadError of=books title="Could not read the books" method="blood_publisher.books.book_list" retry=true
             on retry: reload books
@@ -191,6 +324,43 @@ Column gap=4 padding=5
                 on click: set adding = false
             Button "Make site" tone=primary disabled=(new_name.trim() == "" or new_title.trim() == "" or taken or create.running)
                 on click: create()
+    Modal title="New brand" open=branding
+        on close: set branding = false
+        Column gap=3
+            Field "Name" hint="Small letters, digits, _ and -. It is the name of its folder in Foundry."
+                TextInput value<=>b_name placeholder="partner_x" mono=true focus=true
+            Field "Begin with"
+                SearchSelect options=brands.?value.orValue([]).map(b, {key=b.name, label=b.name, sub=b.title}) multi=false value=(b_from == "" ? [] : [b_from]) placeholder="The one that comes with Publisher"
+                    on change: set b_from = value.first().orValue("")
+        slot actions
+            Button "Cancel"
+                on click: set branding = false
+            Button "Make brand" tone=primary disabled=(b_name.trim() == "" or make_brand.running)
+                on click: make_brand()
+    Modal title=(s_sid == "" ? "New source" : "Change the source") open=sourcing width=560
+        on close: set sourcing = false
+        Column gap=3
+            Field "Kind"
+                Segmented options=["git", "foundry", "folder"] labels=["Git", "Foundry", "Folder"] value<=>s_kind
+            Field "Name" hint="Its books are called @name/…"
+                TextInput value<=>s_name placeholder="partner_books" mono=true
+            Field (s_kind == "git" ? "Address" : (s_kind == "foundry" ? "Repository in Foundry" : "Folder on this Hero")) hint=(s_kind == "git" ? "https://, ssh:// or git@" : (s_kind == "foundry" ? "Its name" : "The whole path, from /"))
+                TextInput value<=>s_at mono=true
+            if s_kind == "git"
+                Field "Branch" hint="Empty: its main one."
+                    TextInput value<=>s_branch mono=true
+            if s_kind != "folder"
+                Field "Only this folder" hint="Empty: all of it."
+                    TextInput value<=>s_path mono=true
+            Switch label="On: its books can be used" value<=>s_on
+        slot actions
+            if s_sid != ""
+                Button "Take away" tone=danger
+                    on click: drop_source(sid=s_sid, name=s_name)
+            Button "Cancel"
+                on click: set sourcing = false
+            Button "Save" tone=primary disabled=(s_name.trim() == "" or s_at.trim() == "" or keep_source.running)
+                on click: keep_source()
     Modal title="New link" open=linking width=560
         on close: set linking = false
         Column gap=3

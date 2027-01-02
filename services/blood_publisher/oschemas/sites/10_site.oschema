@@ -25,4 +25,5 @@ Site = {
   open:     bool                          # true=no login; else site_login_set gives one
   sections: [SiteSection]
   style_from?: str                        # books.Book.id; the page and all its books look like that one: template and cover style. ?=each its own
+  brand?:   str                           # brands.Brand.name; look, words and pictures of this site. Not with style_from; ?=the books as they are
 }

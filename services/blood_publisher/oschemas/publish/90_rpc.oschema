@@ -11,4 +11,6 @@ service PublishApi {
   schedule_get()            -> u32                              @readonly
   publication_get(book: str) -> Publication error: BookNotFound @readonly  # also "<book>|<style>"
   publication_list()        -> [Publication]                    @readonly
+  temp_get()                -> TempState                        @readonly
+  temp_clean()              -> u32  # removes what is unused; how many files. Also by itself, every hour
 }

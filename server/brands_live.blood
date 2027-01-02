@@ -1,0 +1,103 @@
+/// What the domain `brands` does. The truth is in the Foundry repository; `temp/brands` is the copy that is worked with.
+namespace publisher.brands
+
+priv const SETTINGS: str = "brand.toml"
+
+priv fn files_of(at: str, rel: str, mut out: Vec<BrandFile>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(at) ?? [] {
+        if e.name.starts_with(".") { continue }
+        let path = if rel.is_empty() { e.name.clone() } else { "$rel/${e.name}" }
+        if e.kind == .Dir { files_of("$at/${e.name}", path, mut out) } else { out.push(BrandFile { path, size: if (try std.sys.Fs.stat("$at/${e.name}")) is .Ok(s) { s.len } else { 0 } }) }
+    }
+}
+
+pub fn rules_of(p: publisher.catalog.Places, name: str) -> Rules needs { std.sys.Fs } { read(std.sys.Fs.read_text("${p.look("#$name")}/$SETTINGS") ?? "") }
+
+priv fn all_in(p: publisher.catalog.Places) -> Vec<str> needs { std.sys.Fs } {
+    let out = [e.name.clone() for e in std.sys.Fs.list("${p.temp()}/brands") ?? [] if e.kind == .Dir && publisher.sites.is_name(e.name) && publisher.catalog.there("${p.look("#${e.name}")}/$SETTINGS")]
+    out.sort()
+    out
+}
+
+priv fn one(p: publisher.catalog.Places, name: str) -> Brand needs { sql.Db, store.Place, std.sys.Fs } fails { rpcbin.Fault } {
+    if !all_in(p).contains(name) { fail unknown(name) }
+    let files: Vec<BrandFile> = []
+    files_of(p.look("#$name"), "", mut files)
+    files.sort_by { a, b => std.text.cmp(a.path, b.path) }
+    let r = rules_of(p, name)
+    Brand { name: name.clone(), title: r.title.clone(), files, sites: [s.name.clone() for s in store.all<publisher.sites.Site>()? if s.brand == .Some(name.clone())], faults: r.faults.clone() }
+}
+
+priv fn unknown(name: str) -> rpcbin.Fault { rpcbin.declared(0, "there is no brand `$name`", .None) }
+
+/// Takes what changed in the repository, also by hand, by a drive, or from another publisher.
+pub fn follow(p: publisher.catalog.Places) -> u64 needs { foundry_rows.Shelf, std.sys.Fs } fails { rpcbin.Fault } {
+    publisher.copies.follow(publisher.copies.REPO, "brands", "${p.temp()}/brands") catch { std.sys.IoError { kind, path } => fail rpcbin.Fault { status: 1, code: -32603, text: "$path: $kind" }, rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data } }
+}
+
+priv fn need_path(path: str) fails { rpcbin.Fault } { if !publisher.sites.is_inside(path) || path.starts_with(".") || path.contains("/.") { fail store.refused("path: `$path` is not a file inside the brand") } }
+
+pub layer BrandsApi.Live(p: publisher.catalog.Places): BrandsApi needs { sql.Db, store.Place, std.sys.Fs, foundry_rows.Shelf } {
+    fn brand_list() -> std.Vec<Brand> fails { rpcbin.Fault } {
+        let out: Vec<Brand> = []
+        for n in all_in(p) { out.push(one(p, n)?) }
+        out
+    }
+    fn brand_get(name: str) -> Brand fails { rpcbin.Fault } { one(p, name)? }
+    fn brand_new(req: BrandNew) -> Brand fails { rpcbin.Fault } {
+        if !publisher.sites.is_name(req.name) { fail store.refused("name: `${req.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
+        let _ = follow(p)?
+        if all_in(p).contains(req.name) { fail store.refused("name: there is a brand `${req.name}` already") }
+        let texts: Vec<(str, str)> = []
+        let bytes: Vec<(str, Vec<u8>)> = []
+        if req.from is .Some(f) && !store.is_blank(f) {
+            if !all_in(p).contains(f) { fail unknown(f) }
+            for x in one(p, f)?.files { bytes.push(("brands/${req.name}/${x.path}", std.sys.Fs.read("${p.look("#$f")}/${x.path}") catch { e => fail rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } })) }
+        } else {
+            for (path, text) in [(SETTINGS, FIRST_TOML), ("site.html", FIRST_HTML), ("site.css", FIRST_CSS), ("book.css", FIRST_BOOK)] { texts.push(("brands/${req.name}/$path", text.clone())) }
+            bytes.push(("brands/${req.name}/background.jpg", publisher.sites.background()))
+        }
+        foundry_rows.Shelf.stage(publisher.copies.REPO, texts, bytes, [])?
+        let _ = follow(p)?
+        one(p, req.name)?
+    }
+    fn brand_delete(name: str) -> bool fails { rpcbin.Fault } {
+        if !all_in(p).contains(name) { return false }
+        let b = one(p, name)?
+        if b.sites.len() > 0 { fail store.refused("brand `$name` is used by ${std.text.join(b.sites, ", ")}: give that another one first") }
+        foundry_rows.Shelf.stage(publisher.copies.REPO, [], [], ["brands/$name/${f.path}" for f in b.files])?
+        let _ = follow(p)?
+        std.sys.Fs.remove_tree(p.look("#$name")) ?? ()
+        true
+    }
+    fn brand_file_get(req: BrandFileReq) -> rpcbin.Bin fails { rpcbin.Fault } {
+        need_path(req.path)?
+        if !all_in(p).contains(req.brand) { fail unknown(req.brand) }
+        rpcbin.Bin { bytes: std.sys.Fs.read("${p.look("#${req.brand}")}/${req.path}") catch { _ => fail rpcbin.declared(0, "`${req.path}` is not in this brand", .None) } }
+    }
+    fn brand_file_set(file: BrandFileSet) -> Brand fails { rpcbin.Fault } {
+        need_path(file.path)?
+        if !all_in(p).contains(file.brand) { fail unknown(file.brand) }
+        let path = "brands/${file.brand}/${file.path}"
+        if file.data is .Some(d) { foundry_rows.Shelf.stage(publisher.copies.REPO, [], [(path, d.bytes.clone())], [])? } else if file.text is .Some(t) {
+            // A mistake in the rules would show only later, on a site.
+            if file.path == SETTINGS { let bad = read(t).faults.clone(); if bad.len() > 0 { fail store.refused(std.text.join(bad, "; ")) } }
+            foundry_rows.Shelf.stage(publisher.copies.REPO, [(path, t.clone())], [], [])?
+        } else { fail store.refused("text, data: give one of them") }
+        let _ = follow(p)?
+        one(p, file.brand)?
+    }
+    fn brand_file_delete(req: BrandFileReq) -> bool fails { rpcbin.Fault } {
+        need_path(req.path)?
+        if !all_in(p).contains(req.brand) { fail unknown(req.brand) }
+        if req.path == SETTINGS { fail store.refused("path: without $SETTINGS it is no brand, see brand_delete") }
+        if !publisher.catalog.there("${p.look("#${req.brand}")}/${req.path}") { return false }
+        foundry_rows.Shelf.stage(publisher.copies.REPO, [], [], ["brands/${req.brand}/${req.path}"])?
+        let _ = follow(p)?
+        true
+    }
+    fn brand_try(req: BrandTry) -> str fails { rpcbin.Fault } {
+        if !all_in(p).contains(req.brand) { fail unknown(req.brand) }
+        rules_of(p, req.brand).applied(req.book, "page.md", req.text)
+    }
+}

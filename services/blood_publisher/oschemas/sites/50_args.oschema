@@ -12,7 +12,7 @@ SiteLogin = {
 SiteMissing = {
   site_name: str
   book:      str
-  what:      str  # "no such book" | "html not made" | "pdf not made" | "no such picture"
+  what:      str  # "no such book" | "html not made" | "pdf not made" | "no such picture" | "no such brand" | "still says <word>: <file>"
 }
 
 # -32000

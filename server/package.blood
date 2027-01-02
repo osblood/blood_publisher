@@ -11,6 +11,8 @@ Package {
         Dep { name: "store", caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "sql", source: .Blood, caps: [.Clock] },
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+        Dep { name: "foundry_rows", caps: [.Clock, .Fs, .Net, .Random, .Stdio] },
         Dep { name: "toml", source: .Blood },
+        Dep { name: "regex", source: .Blood },
     ]
 }

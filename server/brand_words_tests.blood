@@ -1,0 +1,37 @@
+namespace publisher.brands
+
+priv const ONE: str = "title = \"Partner X\"\n[[replace]]\nfind = \"OurWorld Venture\"\nwith = \"Partner X\"\n[[replace]]\nfind = \"OurWorld\"\nwith = \"Partner\"\nany_case = true\n[[replace]]\nmatch = '(\\d+) to (\\d+)%'\nwith = 'between $$1 and $$2 percent'\nfiles = \"*.md\"\n[[leave_out]]\nheading = \"Sold Through*\"\n[[leave_out]]\npage = \"*local_channel.md\"\nbooks = \"*cib\"\n"
+
+test "words are replaced in the text, and no name of a file or address" {
+    let r = read(ONE)
+    assert r.faults.is_empty() && r.title == "Partner X" && r.never == ["OurWorld Venture", "OurWorld"]
+    let t = r.applied("r/a", "01_a.md", "# OurWorld\nVenture, OURWORLD, OurWorld\nVenture and OurWorlds ![OurWorld x](../images/ourworld.svg) https://ourworld.tf/a <img src=\"OurWorld.png\"> 30 to 50%")
+    assert t == "# Partner X, PARTNER, Partner X and OurWorlds ![Partner x](../images/ourworld.svg) https://ourworld.tf/a <img src=\"OurWorld.png\"> between 30 and 50 percent"
+}
+
+test "in a drawing only what stands between the tags, in settings only what is read" {
+    let r = read(ONE)
+    assert r.applied("r/a", "x.svg", "<text id=\"OurWorld\">OurWorld 3 to 4%</text>") == "<text id=\"OurWorld\">Partner 3 to 4%</text>"
+    assert r.applied("r/a", "booklet.toml", "title = \"OurWorld GPT\"\ntemplate = \"ourworld\"\n") == "title = \"Partner GPT\"\ntemplate = \"ourworld\"\n"
+    assert r.applied("r/a", "data.csv", "OurWorld") == "OurWorld"
+}
+
+test "a heading goes with all below it, a page as a whole" {
+    let r = read(ONE)
+    assert r.applied("r/a", "a.md", "# A\nx\n## Sold Through the Local Channel\n```\n## no heading\n```\n### deeper\ny\n## B\nz") == "# A\nx\n## B\nz"
+    assert r.drops("p/strategy_cib", "07/01_the_local_channel.md") && !r.drops("p/strategy_gpt", "07/01_the_local_channel.md") && !r.drops("p/strategy_cib", "a.md")
+}
+
+test "what is left is told, and a bad rule does no harm" {
+    let r = read(ONE)
+    assert r.left_in("a.md", "two OurWorlds") == ["OurWorld"] && r.left_in("a.md", "[x](ourworld.md)").is_empty()
+    let bad = read("x = 1\n[[replace]]\nmatch = \"(\"\nwith = \"a\"\n[[replace]]\nfind = \"a\"\nmatch = \"b\"\nwith = \"\"\n[[replace]]\nfind = \"c\"\n[[replace]]\nmatch = \"z*\"\nwith = \"y\"\n[[leave_out]]\nbooks = \"a\"\n")
+    assert bad.faults.len() == 6 && bad.applied("r/a", "a.md", "abcz") == "abcz"
+    assert read("not toml").faults.len() == 1
+    let price = read("[[replace]]\nfind = \"EUR\"\nwith = \"US$$1\"\n")
+    assert price.applied("r/a", "a.md", "EUR 5, EUROPE") == "US$$1 5, EUROPE"
+}
+
+test "patterns of paths" {
+    assert fits("*.md", "a/b.md") && fits("a/*", "a/b/c") && fits("a?c", "abc") && fits("*", "") && !fits("*.md", "a.svg") && !fits("a", "ab") && fits("*a*b", "xayab")
+}

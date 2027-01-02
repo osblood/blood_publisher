@@ -1,0 +1,141 @@
+/// The domain `vfs`, the shared interface of a Hero for files: each site is a file system, only to read. hero_router
+/// shows it as a drive. To change a brand, use the repository `publisher` of Foundry, which is a file system too.
+///
+/// | In a site | |
+/// |---|---|
+/// | `site.toml` | what the site is, for a person to read |
+/// | `books/<path>/<folder>.html`, `.pdf` | each book as the site shows it |
+/// | `brand/..` | the files of its brand |
+namespace publisher.vfs
+
+/// One `file_read`.
+priv const MOST_BYTES: u64 = 1_000_000
+priv const MOST_ITEMS: u64 = 1000
+
+priv enum Leaf { Disk(str), Text(str) }
+priv struct File { path: str, leaf: Leaf }
+
+priv fn not_there(what: str) -> rpcbin.Fault { rpcbin.declared(0, "there is no `$what`", .None) }
+priv fn only_reads(at: u64) -> rpcbin.Fault { rpcbin.declared(at, "these files are only to read", .None) }
+
+priv fn quoted(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
+
+pub fn told(s: publisher.sites.Site) -> str {
+    let out = "name    = ${quoted(s.name)}\ntitle   = ${quoted(s.title)}\nenabled = ${s.enabled}\nopen    = ${s.open}\n"
+    if s.brand is .Some(b) { out.push("brand   = ${quoted(b)}\n") }
+    if s.style_from is .Some(b) { out.push("style_from = ${quoted(b)}\n") }
+    for part in s.sections {
+        out.push("\n[[sections]]\ntitle = ${quoted(part.title)}\n")
+        for b in part.books { out.push("\n[[sections.books]]\nbook = ${quoted(b.book)}\npath = ${quoted(b.at())}\n") }
+    }
+    out
+}
+
+priv fn below(at: str, rel: str, mut out: Vec<File>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(at) ?? [] {
+        if e.name.starts_with(".") { continue }
+        if e.kind == .Dir { below("$at/${e.name}", "$rel/${e.name}", mut out) } else { out.push(File { path: "$rel/${e.name}", leaf: .Disk("$at/${e.name}") }) }
+    }
+}
+
+priv fn files(p: publisher.catalog.Places, s: publisher.sites.Site) -> Vec<File> needs { std.sys.Fs } {
+    let out = [File { path: "site.toml", leaf: .Text(told(s)) }]
+    for part in s.sections { for b in part.books {
+        let id = s.made(b)
+        let name = "books/${b.at()}/${publisher.catalog.name_of(b.book)}"
+        if b.form != .Pdf && publisher.catalog.there(p.page_of(id)) { out.push(File { path: "$name.html", leaf: .Disk(p.page_of(id)) }) }
+        if b.form != .Html && publisher.catalog.there(p.pdf_of(id)) { out.push(File { path: "$name.pdf", leaf: .Disk(p.pdf_of(id)) }) }
+    } }
+    if s.brand is .Some(b) { below(p.look("#$b"), "brand", mut out) }
+    out
+}
+
+/// What the whole Hero manages, its admins and who it gave access see every site, also one that is off.
+priv fn site_of(name: str) -> publisher.sites.Site needs { sql.Db, store.Place } fails { rpcbin.Fault } { if publisher.sites.named(name)? is .Some(s) { s } else { fail not_there(name) } }
+
+priv fn info(s: publisher.sites.Site) -> VfsInfo { VfsInfo { id: s.name.clone(), name: s.name.clone(), description: .Some(s.title.clone()) } }
+
+priv fn folder(name: str) -> VfsEntry { VfsEntry { name: name.clone(), kind: .Dir, modified: rpcbin.Time { secs: 0 } } }
+
+priv fn entry(f: File) -> Option<VfsEntry> needs { std.sys.Fs } {
+    let name = std.path.file_name(f.path) ?? f.path.clone()
+    let low = std.text.ascii_lower_str(name)
+    let mime = if low.ends_with(".html") { "text/html; charset=utf-8" } else if low.ends_with(".pdf") { "application/pdf" } else if low.ends_with(".css") { "text/css; charset=utf-8" } else if low.ends_with(".svg") { "image/svg+xml" } else if low.ends_with(".jpg") { "image/jpeg" } else if low.ends_with(".png") { "image/png" } else if low.ends_with(".toml") || low.ends_with(".md") { "text/plain; charset=utf-8" } else { "application/octet-stream" }
+    match f.leaf {
+        .Text(t) => .Some(VfsEntry { name, kind: .File, size: t.len(), etag: std.enc.hex_str(std.hash.blake3(std.bytes.of_str(t)))[0..16].clone(), modified: rpcbin.Time { secs: 0 }, mime: .Some(mime) }),
+        .Disk(at) => {
+            let st: Option<std.sys.Stat> = try std.sys.Fs.stat(at)
+            let .Some(s) = st else { return .None }
+            .Some(VfsEntry { name, kind: .File, size: s.len, etag: "${s.inode}-${s.len}-${s.modified.ns}", modified: rpcbin.Time { secs: s.modified.ns / 1_000_000_000 }, mime: .Some(mime) })
+        },
+    }
+}
+
+/// What stands directly in a folder, by name. Empty: there is no such folder.
+priv fn listed(all: Vec<File>, at: str) -> Vec<(str, Option<File>)> {
+    let start = if at.is_empty() { "" } else { "$at/" }
+    let out: Vec<(str, Option<File>)> = []
+    for f in all {
+        if !f.path.starts_with(start) { continue }
+        let rest = f.path[start.len()..f.path.len()].clone()
+        let i: Option<u64> = try rest.find("/")
+        if i is .Some(n) { let name = rest[0..n].clone(); if !out.any({ x => x.0 == name }) { out.push((name, .None)) } } else { out.push((rest, .Some(f.clone()))) }
+    }
+    out.sort_by { a, b => std.text.cmp(a.0, b.0) }
+    out
+}
+
+pub layer VfsApi.Live(p: publisher.catalog.Places): VfsApi needs { sql.Db, store.Place, std.sys.Fs } {
+    fn vfs_list(after: std.Option<str>) -> VfsPage fails { rpcbin.Fault } {
+        let from_ = after ?? ""
+        let all = [info(s) for s in store.all<publisher.sites.Site>()? if s.name > from_]
+        all.sort_by { a, b => std.text.cmp(a.name, b.name) }
+        VfsPage { items: all }
+    }
+    fn vfs_get(vfs: str) -> VfsInfo fails { rpcbin.Fault } { info(site_of(vfs)?) }
+    fn dir_list(req: DirListReq) -> VfsEntries fails { rpcbin.Fault } {
+        let all = listed(files(p, site_of(req.vfs)?), req.path)
+        if all.is_empty() { fail not_there(req.path) }
+        let after = (req.after ?? "").clone()
+        all.retain() { i => i.0 > after }
+        let next: Option<str> = .None
+        if all.len() > MOST_ITEMS { all.truncate(MOST_ITEMS); next = .Some(all[MOST_ITEMS - 1].0.clone()) }
+        let items: Vec<VfsEntry> = []
+        for (name, file) in all { if file is .Some(f) { if entry(f) is .Some(e) { items.push(e.clone()) } } else { items.push(folder(name)) } }
+        VfsEntries { items, next }
+    }
+    fn entry_get(req: VfsPath) -> VfsEntry fails { rpcbin.Fault } {
+        let all = files(p, site_of(req.vfs)?)
+        if req.path.is_empty() { return folder("") }
+        for f in all { if f.path == req.path && entry(f) is .Some(e) { return e } }
+        if listed(all, req.path).is_empty() { fail not_there(req.path) }
+        folder(std.path.file_name(req.path) ?? "")
+    }
+    fn file_read(req: FileReadReq) -> rpcbin.Bin fails { rpcbin.Fault } {
+        let size = std.num.min(req.size.to_u64(), MOST_BYTES)
+        for f in files(p, site_of(req.vfs)?) {
+            if f.path != req.path { continue }
+            let .Some(e) = entry(f) else { fail not_there(req.path) }
+            if e.etag != req.etag { fail rpcbin.declared(2, "`${req.path}` is another version now", .None) }
+            let bytes = match f.leaf { .Text(t) => std.bytes.of_str(t), .Disk(at) => std.sys.Fs.read(at) catch { _ => fail not_there(req.path) } }
+            let from_ = std.num.min(req.offset, bytes.len())
+            return rpcbin.Bin { bytes: bytes.slice(from_, std.num.min(from_ + size, bytes.len())) }
+        }
+        fail not_there(req.path)
+    }
+    fn file_put(req: FilePutReq) -> VfsEntry fails { rpcbin.Fault } { fail only_reads(1) }
+    fn upload_open(req: VfsChangeReq) -> VfsUpload fails { rpcbin.Fault } { fail only_reads(1) }
+    fn upload_write(req: UploadWriteReq) -> VfsUpload fails { rpcbin.Fault } { fail only_reads(0) }
+    fn upload_commit(req: UploadCommitReq) -> VfsEntry fails { rpcbin.Fault } { fail only_reads(1) }
+    fn upload_abort(upload: str) -> bool fails { rpcbin.Fault } { false }
+    fn dir_create(req: VfsPath) -> VfsEntry fails { rpcbin.Fault } { fail only_reads(1) }
+    fn path_move(req: VfsMoveReq) -> VfsEntry fails { rpcbin.Fault } { fail only_reads(1) }
+    fn path_copy(req: VfsMoveReq) -> VfsEntry fails { rpcbin.Fault } { fail only_reads(1) }
+    fn path_delete(req: VfsChangeReq) -> bool fails { rpcbin.Fault } { fail only_reads(1) }
+    fn lock_take(req: LockTakeReq) -> VfsLock fails { rpcbin.Fault } { fail only_reads(1) }
+    fn lock_renew(req: LockRenewReq) -> VfsLock fails { rpcbin.Fault } { fail only_reads(0) }
+    fn lock_release(lock: str) -> bool fails { rpcbin.Fault } { false }
+    fn file_blocks(req: FileBlocksReq) -> VfsFileBlocks fails { rpcbin.Fault } { fail only_reads(3) }
+    fn upload_blocks(req: UploadBlocksReq) -> std.Vec<VfsBlock> fails { rpcbin.Fault } { fail only_reads(1) }
+    fn change_list(req: ChangeListReq) -> VfsChanges fails { rpcbin.Fault } { fail only_reads(1) }
+}

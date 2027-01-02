@@ -9,7 +9,7 @@ namespace publisher.catalog
 pub struct Places {
     /// Where the repositories are.
     pub code: str,
-    /// Its own folder: `books/` is the site, `made/` says when a book was made.
+    /// Its own folder. All that is made, or copied from elsewhere, is in `temp/` and can be thrown away.
     pub data: str,
     /// How the names begin of repositories that the page `/` leaves out. Their books stay where they are.
     pub hidden: Vec<str>,
@@ -23,6 +23,18 @@ pub fn Places.hides(p: Places, repo: str) -> bool {
     false
 }
 
+/// The temp space: nothing in it is the only copy of anything, and none of it is in a repository.
+pub fn Places.temp(p: Places) -> str { "${p.data}/temp" }
+
+/// Where the sources of a book are. `@name/..` is in a source of the domain `sources`.
+pub fn Places.folder(p: Places, id: str) -> str { if id.starts_with("@") { "${p.temp()}/sources/${id[1..id.len()]}" } else { "${p.code}/$id" } }
+
+/// The name of its folder, for an address or a file: a source that is a book itself has its own name.
+pub fn name_of(id: str) -> str { let n = std.path.file_name(id) ?? id.clone(); if n.starts_with("@") { n[1..n.len()].clone() } else { n } }
+
+/// The folder of a look: another book, or with `#` in front a brand.
+pub fn Places.look(p: Places, look: str) -> str { if look.starts_with("#") { "${p.temp()}/brands/${look[1..look.len()]}" } else { p.folder(look) } }
+
 /// A book in the style of another one is made apart, and called `<book>|<style>`: the page of the book itself stays.
 pub fn styled(book: str, style: Option<str>) -> str { if style is .Some(s) && s != book { "$book|$s" } else { book.clone() } }
 
@@ -34,16 +46,18 @@ pub fn both_of(id: str) -> (str, str) {
 
 priv fn Places.at(p: Places, kind: str, id: str, end: str) -> str {
     let (book, style) = both_of(id)
-    if style.is_empty() { "${p.data}/$kind/$book$end" } else { "${p.data}/styled/$kind/$style/$book$end" }
+    if style.is_empty() { "${p.temp()}/$kind/$book$end" } else { "${p.temp()}/styled/$kind/$style/$book$end" }
 }
 
-pub fn Places.site(p: Places) -> str { "${p.data}/books" }
+pub fn Places.site(p: Places) -> str { "${p.temp()}/books" }
 pub fn Places.page_of(p: Places, book: str) -> str { p.at("books", book, ".html") }
 /// A PDF is only made of a book that a site shows as one: then `pdf_wanted/<id>` is there.
 pub fn Places.pdf_of(p: Places, book: str) -> str { p.at("pdf", book, ".pdf") }
 pub fn Places.pdf_mark(p: Places, book: str) -> str { p.at("pdf_wanted", book, "") }
 /// The page with the script that measures reading: what a site and a link give.
 pub fn Places.reader_of(p: Places, book: str) -> str { p.at("reader", book, ".html") }
+/// What a brand left in the book that it should not: a line for each.
+pub fn Places.notes_of(p: Places, book: str) -> str { p.at("notes", book, "") }
 pub fn Places.stamp_of(p: Places, book: str) -> str { p.at("made", book, "") }
 
 pub struct Found { pub collection: publisher.books.Collection, pub books: Vec<str> }
@@ -71,7 +85,24 @@ pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?
 pub fn scan(p: Places) -> Vec<Found> needs { std.sys.Fs } {
     let out: Vec<Found> = []
     owners(p.code, "", OWNERS, mut out)
+    // A source is a link to a folder, so its kind does not count.
+    let all = std.sys.Fs.list("${p.temp()}/sources") catch { std.sys.IoError { .. } => return out }
+    for e in all {
+        if skipped(e.name) { continue }
+        let id = "@${e.name}"
+        let books: Vec<str> = []
+        loose(p, id, IN_SOURCE, mut books)
+        out.push(Found { collection: publisher.books.Collection { id: id.clone(), name: e.name.clone(), repo: id.clone(), path: p.folder(id), books: books.len().to_u32() }, books })
+    }
     out
+}
+
+/// In a source every folder with a `booklet.toml` is a book, also without a marker.
+priv const IN_SOURCE: u64 = 5
+priv fn loose(p: Places, id: str, left: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    if there("${p.folder(id)}/booklet.toml") { out.push(id.clone()); return }
+    if left == 0 { return }
+    for name in folders(p.folder(id)) { loose(p, "$id/$name", left - 1, mut out) }
 }
 
 priv fn owners(code: str, rel: str, left: u64, mut out: Vec<Found>) needs { std.sys.Fs } {
@@ -121,9 +152,15 @@ priv fn text_at(table: toml.Value, key: str) -> Option<str> {
 pub struct About { pub title: str, pub line: str, pub intro: bool }
 
 pub fn about(p: Places, id: str) -> Option<About> needs { std.sys.Fs } {
-    if !publisher.sites.is_inside(id) || !there("${p.code}/$id/booklet.toml") { return .None }
-    let t = toml.parse(std.sys.Fs.read_text("${p.code}/$id/booklet.toml") ?? "") catch { toml.Error { .. } => toml.Value.Table { entries: [] } }
-    .Some(About { title: text_at(t, "title") ?? std.path.file_name(id) ?? id.clone(), line: text_at(t, "subtitle") ?? "", intro: there("${p.code}/$id/intro.svg") })
+    if !publisher.sites.is_inside(id) || !there("${p.folder(id)}/booklet.toml") { return .None }
+    let t = toml.parse(std.sys.Fs.read_text("${p.folder(id)}/booklet.toml") ?? "") catch { toml.Error { .. } => toml.Value.Table { entries: [] } }
+    .Some(About { title: text_at(t, "title") ?? std.path.file_name(id) ?? id.clone(), line: text_at(t, "subtitle") ?? "", intro: there("${p.folder(id)}/intro.svg") })
+}
+
+/// The same of a folder that is no book of ours.
+pub fn about_at(folder: str) -> About needs { std.sys.Fs } {
+    let t = toml.parse(std.sys.Fs.read_text("$folder/booklet.toml") ?? "") catch { toml.Error { .. } => toml.Value.Table { entries: [] } }
+    About { title: text_at(t, "title") ?? "", line: text_at(t, "subtitle") ?? "", intro: false }
 }
 
 pub fn want_pdf(p: Places, id: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -144,14 +181,14 @@ pub fn made_at(p: Places, id: str) -> Option<i64> needs { std.sys.Fs } {
 pub fn changed_since(p: Places, id: str) -> Option<i64> needs { std.sys.Fs } {
     let (book, style) = both_of(id)
     let .Some(made) = made_at(p, id) else { return .None }
-    let a = newest("${p.code}/$book", IN_BOOK)
-    let b = if style.is_empty() { 0i64 } else { newest("${p.code}/$style", IN_BOOK) }
+    let a = newest(p.folder(book), IN_BOOK)
+    let b = if style.is_empty() { 0i64 } else { newest(p.look(style), IN_BOOK) }
     let last = if a > b { a } else { b }
     if last > made { .Some(last / 1_000_000_000) } else { .None }
 }
 
 pub fn book(p: Places, c: publisher.books.Collection, id: str) -> publisher.books.Book needs { std.sys.Fs } {
-    let path = "${p.code}/$id"
+    let path = p.folder(id)
     let about = toml.parse(std.sys.Fs.read_text("$path/booklet.toml") ?? "") catch { toml.Error { .. } => toml.Value.Table { entries: [] } }
     let folder = std.path.file_name(id) ?? id.clone()
     let changed = newest(path, IN_BOOK)

@@ -1,0 +1,34 @@
+/// The rules of `sources` that its schema cannot say.
+namespace publisher.sources
+
+priv fn said(x: Option<str>) -> Option<str> { if x is .Some(t) && !store.is_blank(t) { .Some(t.trim()) } else { .None } }
+
+priv fn no(why: str) -> rpcbin.Fault { store.refused(why) }
+
+/// What git may be given: no option, no file of this Hero, and no program to start (`ext::`).
+pub fn is_address(s: str) -> bool {
+    if s.contains(" ") || s.contains("\n") || s.contains("::") { return false }
+    s.starts_with("https://") || s.starts_with("ssh://") || (s.starts_with("git@") && s.contains(":"))
+}
+
+impl store.Rules for Source {
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        x.branch = said(x.branch)
+        x.path = said(x.path)
+        x.at = x.at.trim()
+        if !publisher.sites.is_name(x.name) { fail no("name: `${x.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
+        if x.path is .Some(p) && !publisher.sites.is_inside(p) { fail no("path: `$p` is not a folder inside it") }
+        if x.branch is .Some(b) && (b.starts_with("-") || b.contains(" ") || b.contains("..")) { fail no("branch: `$b` is no name of a branch") }
+        match x.kind {
+            .Folder => {
+                if !x.at.starts_with("/") || x.at.contains("/../") || x.at.ends_with("/..") || x.at == "/" { fail no("at: give the whole path of a folder") }
+                if x.branch is .Some(_) || x.path is .Some(_) { fail no("branch, path: not for a folder") }
+            },
+            .Git => if !is_address(x.at) { fail no("at: give an address with https://, ssh:// or git@") },
+            .Foundry => {
+                if !publisher.sites.is_inside(x.at) || x.at.contains("/") { fail no("at: `${x.at}` is not the name of a repository") }
+                if x.branch is .Some(_) { fail no("branch: not for Foundry, its newest version is taken") }
+            },
+        }
+    }
+}

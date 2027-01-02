@@ -1,0 +1,10 @@
+# blood_publisher.readers — who may read a site that is not open. In Foundry with the sites; only the service itself uses it: see sites.site_login_set
+
+# Reader [rootobject]
+Reader = {
+  site:   str @nonblank @index  # sites.Site sid
+  user:   str @nonblank @index
+  salt:   str
+  hash:   str                   # blake3, this many rounds over salt and password
+  rounds: u32
+}

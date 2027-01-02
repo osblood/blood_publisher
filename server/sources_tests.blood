@@ -1,0 +1,17 @@
+namespace publisher.sources
+
+priv fn taken(x: Source) -> bool { let y = x.clone(); (try Source.before(mut y)) is .Ok(_) }
+
+test "what git may be given" {
+    assert is_address("https://a.b/c.git") && is_address("git@a.b:c/d") && is_address("ssh://a/b")
+    assert !is_address("ext::sh -c x") && !is_address("--upload-pack=x") && !is_address("/etc") && !is_address("file:///etc") && !is_address("http://a/b")
+}
+
+test "a source is one of three, and each has its own rules" {
+    let f = Source { name: "a", kind: .Folder, at: "/books", enabled: true }
+    assert taken(f) && !taken(Source { at: "books", ..f.clone() }) && !taken(Source { at: "/a/../etc", ..f.clone() }) && !taken(Source { branch: .Some("x"), ..f.clone() }) && !taken(Source { name: "A b", ..f.clone() })
+    let g = Source { name: "a", kind: .Git, at: "https://a/b", branch: .Some("main"), path: .Some("docs"), enabled: true }
+    assert taken(g) && !taken(Source { branch: .Some("--x"), ..g.clone() }) && !taken(Source { path: .Some("../x"), ..g.clone() })
+    let r = Source { name: "a", kind: .Foundry, at: "notes", enabled: true }
+    assert taken(r) && !taken(Source { at: "a/b", ..r.clone() }) && !taken(Source { branch: .Some("x"), ..r.clone() })
+}

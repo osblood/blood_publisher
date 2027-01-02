@@ -1,0 +1,7 @@
+namespace publisher.vfs
+
+test "a site says what it is as TOML" {
+    let s = publisher.sites.Site { name: "a", title: "The \"A\"", enabled: true, open: false, brand: .Some("x"), sections: [publisher.sites.SiteSection { title: "One", books: [publisher.sites.SiteBook { book: "r/docs/b", path: .Some("p"), form: .Both }] }] }
+    let t = toml.parse(told(s)) catch { toml.Error { .. } => { assert false; return } }
+    assert t is .Table { .. } && told(s).contains("brand   = \"x\"") && told(s).contains("path = \"p\"")
+}

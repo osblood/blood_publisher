@@ -1,0 +1,13 @@
+service BrandsApi {
+  version:     "1.0.0"
+  description: "How a site and its books look and what they say, without a change in the books"
+
+  brand_list()                          -> [Brand]                    @readonly
+  brand_get(name: str)                  -> Brand error: BrandNotFound @readonly
+  brand_new(req: BrandNew)              -> Brand error: BrandNotFound
+  brand_delete(name: str)               -> bool                       # refused while a site uses it
+  brand_file_get(req: BrandFileReq)     -> obin error: BrandNotFound  @readonly
+  brand_file_set(file: BrandFileSet)    -> Brand error: BrandNotFound
+  brand_file_delete(req: BrandFileReq)  -> bool error: BrandNotFound
+  brand_try(req: BrandTry)              -> str error: BrandNotFound   @readonly
+}

@@ -1,0 +1,133 @@
+# One brand: its files, what is wrong in them, and a place to try its words.
+view brand "Brand"
+
+use blood_publisher.brands
+use blood_publisher.books
+
+state name: string = "" route
+# The file that is open, and its text as it was read.
+state file: string = ""
+state text: string = ""
+state dirty: bool = false
+state adding: bool = false
+state new_file: string = ""
+state t_book: string = ""
+state t_text: string = ""
+state t_out: string = ""
+state deleting: bool = false
+
+query brand = blood_publisher.brands.brand_get(name=name)
+query books = blood_publisher.books.book_list(filter={})
+
+let files = brand.?value.hasValue() ? brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).files : []
+let faults = brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).faults
+let used = brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).sites
+let title = brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).title
+let known = books.?value.orValue([])
+
+fn readable(p: string) -> bool = p.endsWith(".toml") or p.endsWith(".html") or p.endsWith(".css") or p.endsWith(".md") or p.endsWith(".svg")
+fn about(p: string) -> string = p == "brand.toml" ? "Title, words, and what is left out" : (p == "site.html" ? "The page of the site" : (p == "site.css" ? "Colours and sizes of that page" : (p == "book.css" ? "Colours of every book" : (p == "template.toml" ? "Template of the books and PDFs" : (p == "background.jpg" ? "Picture behind the page" : (p.startsWith("logo.") ? "Logo above the title" : (p.startsWith("pages/") ? "In place of a file of a book" : "")))))))
+
+action open_file(path: string) = call blood_publisher.brands.brand_file_get(req={brand=name, path=path})
+    on ok
+        set file = path
+        set text = base64.text(result)
+        set dirty = false
+    on err: toast danger ("Could not read the file: " + err.message)
+
+action save = call blood_publisher.brands.brand_file_set(file={brand=name, path=file, text=text})
+    on ok
+        set dirty = false
+        toast success (size(used) == 0 ? "Saved" : "Saved. The books of " + used.join(", ") + " are made again.")
+        reload brand
+    on err: toast danger ("Not saved: " + err.message)
+
+action add_file = call blood_publisher.brands.brand_file_set(file={brand=name, path=new_file.trim(), text=" "})
+    on ok
+        set adding = false
+        reload brand
+        open_file(path=new_file.trim())
+    on err: toast danger ("Could not add the file: " + err.message)
+
+action drop_file(path: string) = call blood_publisher.brands.brand_file_delete(req={brand=name, path=path})
+    confirm {title="Delete " + path + "?", effect="Foundry keeps the older versions.", verb="Delete"}
+    on ok
+        set file = ""
+        set text = ""
+        set dirty = false
+        reload brand
+    on err: toast danger ("Could not delete the file: " + err.message)
+
+action try_it = call blood_publisher.brands.brand_try(req={brand=name, book=t_book, text=t_text})
+    on ok: set t_out = result
+    on err: toast danger ("Could not try it: " + err.message)
+
+action remove = call blood_publisher.brands.brand_delete(name=name)
+    on ok
+        toast success "The brand is gone"
+        go main(tab="brands")
+    on err: toast danger ("Could not delete the brand: " + err.message)
+
+Column gap=4 padding=5
+    PageHead (title == "" ? name : title) sub=(size(used) == 0 ? "Not used by a site" : "Used by " + used.join(", "))
+        Button "All brands" icon="arrow-left"
+            on click: go main(tab="brands")
+        Button "Add a file" icon="plus"
+            on click
+                set new_file = ""
+                set adding = true
+    LoadError of=brand title="Could not read the brand" method="blood_publisher.brands.brand_get" retry=true
+        on retry: reload brand
+    if size(faults) > 0
+        Alert "Something in brand.toml is not right. That line does nothing." tone=warning
+        for f in faults key f max 50
+            Text f tone=mut size=12
+    Table files as f key=f.path placeholder="Find a file"
+        on select: if readable(key): open_file(path=key)
+        Col "File" by=f.path
+            Text f.path mono=true
+        Col "What it does" by=about(f.path)
+            Text about(f.path) tone=mut
+        Col "Size" by=f.size align=right
+            Text (f.size < 1000 ? string(f.size) + " B" : string(f.size / 1000) + " KB")
+        empty
+            Text "No files" tone=mut
+    if file != ""
+        Card title=file
+            Column gap=3
+                TextArea value<=>text rows=20 mono=true
+                    on input: set dirty = true
+                Row gap=2
+                    Button (save.running ? "Saving…" : "Save") tone=primary disabled=(not dirty or save.running)
+                        on click: save()
+                    if file != "brand.toml"
+                        Button "Delete this file"
+                            on click: drop_file(path=file)
+    Card title="Try the words"
+        Column gap=3
+            Text "Type a sentence, and see what a reader of this brand gets." tone=mut size=12
+            Field "As in this book" hint="Only needed for rules that are for some books."
+                SearchSelect options=known.map(k, {key=k.id, label=k.title, sub=k.repo}) multi=false value=(t_book == "" ? [] : [t_book]) placeholder="Any book"
+                    on change: set t_book = value.first().orValue("")
+            TextArea value<=>t_text rows=3
+            Row
+                Button "Try" disabled=(t_text == "" or try_it.running)
+                    on click: try_it()
+            if t_out != ""
+                Text t_out
+    SettingsGroup "Delete this brand" description="Only when no site uses it. Foundry keeps the older versions."
+        Row
+            Button "Delete brand…" tone=danger icon="trash" disabled=(size(used) > 0)
+                on click: set deleting = true
+    Confirm open=deleting title=("Delete " + name + "?") effect="Its files go away in Foundry." object=[["Brand", name]] verb="Delete brand"
+        on confirm: remove()
+        on cancel: set deleting = false
+    Modal title="Add a file" open=adding
+        on close: set adding = false
+        Field "Path" hint="For example pages/my_book/images/cover.svg, in place of images/cover.svg of the book my_book."
+            TextInput value<=>new_file mono=true focus=true
+        slot actions
+            Button "Cancel"
+                on click: set adding = false
+            Button "Add" tone=primary disabled=(new_file.trim() == "" or add_file.running)
+                on click: add_file()

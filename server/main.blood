@@ -22,41 +22,50 @@ priv const OWN: str = "
   pull                 take newer versions of the repositories from the Forge, and refresh
   schedule [MINUTES]   do that by itself this often, 0 is never
   fetch PATH           what the web site answers
+  brands               the brands, what uses them, and what is wrong in them
+  brand-new NAME [FROM]  a new brand, as the one in the program or as another
+  sources              where books come from, beside the code folder
+  sync [NAME]          take what is new of all sources, or of one
+  temp                 how big the temp space is, and what of it nobody uses
+  clean                take that away; it also goes by itself, once an hour
 "
 
 /// `COMMIT` is in `stamp.blood`, which `make` writes.
 priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() } }
 
-/// How many methods are ours; those of the library come after them.
-priv const OURS: u64 = 50
-
-priv layer App(p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
-    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place }
+/// `ours`: our methods; those of the library come after them.
+priv layer App(ours: Vec<rpcbin.Method>, p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
+    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, publisher.views.Kept, foundry_rows.Shelf }
 {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
-        if index < OURS {
+        if index < ours.len() {
             // Ours to manage is for this Hero, its admins, and the routers it granted these domains: the
             // router lets no other through. Only the web site is for people nobody knows.
             if who.anonymous && !who.box { fail rpcbin.Fault { status: 4, code: -32054, text: "only for who this Hero gave access" } }
+            // Hashes of passwords: only for ourselves. `sites` sets and lists the logins.
+            if ours[index].full.contains("/readers/") { fail rpcbin.Fault { status: 4, code: -32054, text: "use site_login_set, site_login_list and site_login_delete" } }
             let answer = provide { rpcbin.Caller.Is(who) } {
                 provide {
                     publisher.books.BooksApi.Live(p), publisher.publish.PublishApi.Live(p, line),
                     publisher.sites.SitesApi.Live(p, line), publisher.sites.SitesRows.Stored,
                     publisher.links.LinksApi.Live(p, line), publisher.links.LinksRows.Stored,
+                    publisher.publish.PublishRows.Stored, publisher.readers.ReadersRows.Stored,
+                    publisher.sources.SourcesApi.Live(p), publisher.sources.SourcesRows.Stored,
+                    publisher.brands.BrandsApi.Live(p), publisher.vfs.VfsApi.Live(p),
                 } { rpc_dispatch(index, who, params)? }
             }
-            publisher.sites.forget_logins(p)?
+            publisher.sites.forget_logins()?
             publisher.links.forget_views()?
             return answer
         }
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_dispatch(index - OURS, who, params)? }
+            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_dispatch(index - ours.len(), who, params)? }
         }
     }
     fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
-        if index < OURS { return rpcbin.no_stream()? }
+        if index < ours.len() { return rpcbin.no_stream()? }
         provide { rpcbin.Caller.Is(who) } {
-            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_follow(index - OURS, who, query)? }
+            provide { Site.Web(p, who_reads, held) } { webrpc.rpc_follow(index - ours.len(), who, query)? }
         }
     }
 }
@@ -81,7 +90,7 @@ priv fn setting(name: str, without: str) -> str needs { std.sys.Process, std.sys
 
 /// The tasks beside the server: they end with it.
 priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers, line: view std.sync.Mutex<publisher.publish.Line>, held: view std.sync.Mutex<webrpc.http.Held>, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
-    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
+    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place, store.Forms, publisher.views.Kept, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn }
 {
     provide { rpcbin.Live.On(bus.state, bus.due) } {
         scope {
@@ -90,7 +99,10 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
             tasks.push_linear(fork { publisher.publish.keep_time(p, line) })
             tasks.push_linear(fork { publisher.measure.tend(p) })
             tasks.push_linear(fork { store.keep_on_disk() })
-            let code = provide { App(p, who_reads, line, held) } { rpcbin.serve_until_told(server, bus, watch) }
+            tasks.push_linear(fork { publisher.publish.tend(p, line) })
+            // What is written here is in Foundry a second later, and what is new there comes here.
+            tasks.push_linear(fork { provide { foundry_rows.Told.Nobody } { foundry_rows.keep() } })
+            let code = provide { App(rpc_methods(NAME), p, who_reads, line, held) } { rpcbin.serve_until_told(server, bus, watch) }
             for t in move tasks { std.tasks.Task.cancel(move t) }
             code
         }
@@ -99,7 +111,7 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
 
 /// What lasts as long as the server.
 priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers) -> u8
-    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place }
+    needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place, store.Forms, publisher.views.Kept, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
@@ -114,6 +126,24 @@ priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Re
     code
 }
 
+priv fn random_slot() -> u64 needs { std.sys.Random } {
+    let b = std.sys.Random.bytes(2) ?? [0, 2]
+    2 + (b[0].to_u64() * 256 + b[1].to_u64()) % 1290
+}
+
+/// Before 2027 the statistics stood with the settings: the file is copied once, and each keeps its own tables.
+priv fn part_stats(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, sql.Error } {
+    let (old, new) = ("${p.data}/$NAME.sqlite", "${p.data}/stats.sqlite")
+    if !std.sys.Fs.exists(old)? || std.sys.Fs.exists(new)? { return }
+    provide { sql.sqlite.Open(old, readers: 1) } {
+        if sql"SELECT count(*) FROM sqlite_master WHERE name = 'seen'".scalar<i64>()? == 0 { return }
+        // Nothing goes before the copy is whole.
+        std.sys.Fs.write_atomic(new, sql.sqlite.Sqlite.export_bytes()?)?
+        sql.exec_script("DROP TABLE seen; DROP TABLE seen_part;")?
+    }
+    provide { sql.sqlite.Open(new, readers: 1) } { sql.exec_script("DROP TABLE IF EXISTS osis_kv; DROP TABLE IF EXISTS osis_kv_set;")? }
+}
+
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve(about: command_line.About) -> u8
     needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
@@ -122,14 +152,33 @@ priv fn serve(about: command_line.About) -> u8
     let p = publisher.catalog.Places { code: std.sys.Env.var("PATH_CODE") ?? "$hero/code", data: "${std.sys.Env.var("PATH_VAR") ?? "$hero/var"}/$NAME", hidden: [w.clone() for w in setting(HIDDEN, "the index shows every repository").trim().split(" ") if !w.is_empty()] }
     let server = rpcbin.Server { path: rpcbin.socket_of(NAME), router: rpcbin.router(), service: NAME, version: VERSION, commit: about.commit_bytes(), methods: all_methods(NAME), carried: about.carried.clone() }
     try {
-        std.sys.Fs.make_dir_all(p.site())?
+        std.sys.Fs.make_dir_all(p.data)?
         let who_reads = readers(setting(LOGINS, "nobody comes in through a door of a proxy"))
-        provide { sql.sqlite.Open("${p.data}/$NAME.sqlite", readers: 4), store.Place.Is(NAME, 0) } {
-            store.make_tables()?
-            publisher.sites.open_rows()?
-            publisher.links.open_rows()?
+        let router = rpcbin.router()
+        part_stats(p)?
+        provide { sql.sqlite.Open("${p.data}/stats.sqlite", readers: 2) } {
             publisher.views.make_tables()?
-            attend(server, p, who_reads)?
+            provide { publisher.views.Kept.Live } {
+                provide {
+                    sql.sqlite.Open("${p.data}/$NAME.sqlite", readers: 4), store.Place.Is(NAME, 0), Forms.All,
+                    foundry_rows.Main.At(publisher.copies.REPO, "_osis/publisher/system"), foundry_rows.Turn.On(std.sync.Atomic.new<bool>(false)),
+                    foundry_rows.Shelf.Live(router, NAME), foundry_rows.Vaults.Live(router, NAME, "publisher"),
+                } {
+                    store.make_tables()?
+                    // Two publishers may share the repository: each numbers its own rows.
+                    store.take_slot(random_slot())?
+                    publisher.sites.open_rows()?
+                    publisher.links.open_rows()?
+                    publisher.readers.open_rows()?
+                    publisher.publish.open_rows()?
+                    publisher.sources.open_rows()?
+                    foundry_rows.prepare()?
+                    publisher.sites.take_old_logins(p.data)?
+                    publisher.temp.move_old(p)?
+                    std.sys.Fs.make_dir_all(p.site())?
+                    attend(server, p, who_reads)?
+                }
+            }
         }
     } catch {
         std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$NAME: $path: $kind"); 1 },
@@ -140,7 +189,7 @@ priv fn serve(about: command_line.About) -> u8
 
 /// The commands of this service. They call the running server. `.None`: no such command.
 priv fn own(args: Vec<str>) -> Option<u8>
-    needs { publisher.books.BooksApi, publisher.publish.PublishApi, webrpc.http.HttpApi, publisher.sites.SitesApi, publisher.sites.SitesRows, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault }
+    needs { publisher.brands.BrandsApi, publisher.sources.SourcesApi, publisher.books.BooksApi, publisher.publish.PublishApi, webrpc.http.HttpApi, publisher.sites.SitesApi, publisher.sites.SitesRows, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { rpcbin.Fault }
 {
     if args == ["sites"] {
         for s in publisher.sites.SitesRows.site_list_full()? {
@@ -178,6 +227,30 @@ priv fn own(args: Vec<str>) -> Option<u8>
         command_line.say(if m == 0 { "never by itself" } else { "every $m minutes" })
         return .Some(0)
     }
+    if args == ["brands"] {
+        for b in publisher.brands.BrandsApi.brand_list()? {
+            command_line.say("${b.name}  ${b.title}  ${if b.sites.is_empty() { "not used" } else { std.text.join(b.sites, ", ") }}")
+            for f in b.faults { command_line.say("    $f") }
+        }
+        return .Some(0)
+    }
+    if args[0] == "brand-new" && (args.len() == 2 || args.len() == 3) {
+        let b = publisher.brands.BrandsApi.brand_new(publisher.brands.BrandNew { name: args[1].clone(), r#from: if args.len() == 3 { .Some(args[2].clone()) } else { .None } })?
+        command_line.say("brands/${b.name} in the Foundry repository ${publisher.copies.REPO}: ${std.text.join([f.path.clone() for f in b.files], ", ")}")
+        return .Some(0)
+    }
+    if args == ["sources"] || (args[0] == "sync" && args.len() <= 2) {
+        let all = if args[0] == "sources" { publisher.sources.SourcesApi.source_states()? } else { publisher.sources.SourcesApi.source_sync(if args.len() == 2 { .Some(args[1].clone()) } else { .None })? }
+        let bad = false
+        for s in all { command_line.say("@${s.name}  ${s.books} books  ${s.version}"); if s.error is .Some(e) { bad = true; command_line.say("    $e") } }
+        return .Some(if bad { 1 } else { 0 })
+    }
+    if args == ["temp"] {
+        let t = publisher.publish.PublishApi.temp_get()?
+        command_line.say("${t.path}  ${t.files} files, ${t.bytes / 1_000_000} MB, ${t.unused} not used")
+        return .Some(0)
+    }
+    if args == ["clean"] { command_line.say("${publisher.publish.PublishApi.temp_clean()?} files are gone"); return .Some(0) }
     if args[0] == "fetch" && args.len() == 2 { return .Some(fetch(args[1])?) }
     .None
 }
@@ -219,7 +292,7 @@ priv fn call(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Fs,
     try {
         let peer = command_line.connect(NAME)?
         defer { command_line.disconnect(peer) ?? () }
-        let code = provide { publisher.books.BooksApi.Remote(peer), publisher.publish.PublishApi.Remote(peer), publisher.sites.SitesApi.Remote(peer), publisher.sites.SitesRows.Remote(peer), webrpc.http.HttpApi.Remote(peer) } { own(args)? }
+        let code = provide { publisher.brands.BrandsApi.Remote(peer), publisher.sources.SourcesApi.Remote(peer), publisher.books.BooksApi.Remote(peer), publisher.publish.PublishApi.Remote(peer), publisher.sites.SitesApi.Remote(peer), publisher.sites.SitesRows.Remote(peer), webrpc.http.HttpApi.Remote(peer) } { own(args)? }
         code ?? command_line.wrong_command(NAME)
     } catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 } }
 }

@@ -1,0 +1,129 @@
+/// What the domain `sources` does: each source is a folder, or a link to one, in `temp/sources`, where the walk finds its books.
+namespace publisher.sources
+
+/// `<when> <version>` of the last time that went well, or `! <what went wrong>` on a second line.
+priv fn note_of(p: publisher.catalog.Places, name: str) -> str { "${p.temp()}/source_notes/$name" }
+priv fn place_of(p: publisher.catalog.Places, name: str) -> str { "${p.temp()}/sources/$name" }
+priv fn checkout_of(p: publisher.catalog.Places, name: str) -> str { "${p.temp()}/checkouts/$name" }
+
+pub struct Trouble { pub why: str }
+
+/// The token of our Forge goes along in the environment: on a command line others could read it.
+priv const GIT: str = "set -eu
+export GIT_TERMINAL_PROMPT=0
+case \"$$1\" in https://forge.ourworld.tf/*)
+  token=$$(lab secrets get FORGE_TOKEN 2>/dev/null || true)
+  if [ -n \"$$token\" ]; then export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://forge.ourworld.tf/.extraHeader GIT_CONFIG_VALUE_0=\"Authorization: token $$token\"; fi ;;
+esac
+if [ -d \"$$2/.git\" ] && [ \"$$(git -C \"$$2\" remote get-url origin)\" != \"$$1\" ]; then rm -rf -- \"$$2\"; fi
+if [ ! -d \"$$2/.git\" ]; then rm -rf -- \"$$2\"; git init -q -- \"$$2\"; git -C \"$$2\" remote add origin \"$$1\"; fi
+git -C \"$$2\" fetch -q --depth 1 origin \"$${3:-HEAD}\"
+git -C \"$$2\" reset -q --hard FETCH_HEAD
+git -C \"$$2\" clean -qfdx
+git -C \"$$2\" rev-parse --short=12 HEAD"
+
+priv fn link_to(at: str, link: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let was: Option<str> = try std.sys.Fs.read_link(link)
+    if was == .Some(at.clone()) { return }
+    if was is .Some(_) { std.sys.Fs.remove(link)? } else if publisher.catalog.there(link) { std.sys.Fs.remove_tree(link)? }
+    std.sys.Fs.make_dir_all(std.path.parent(link) ?? "/")?
+    std.sys.Fs.symlink(at, link)?
+}
+
+/// Takes what is new. The version, "" for a folder.
+priv fn take(p: publisher.catalog.Places, s: Source) -> str needs { std.sys.Fs, std.sys.Process, foundry_rows.Shelf } fails { Trouble, rpcbin.Fault, std.sys.IoError } {
+    let place = place_of(p, s.name)
+    match s.kind {
+        .Folder => {
+            if !publisher.catalog.there(s.at) { fail Trouble { why: "${s.at} is not there" } }
+            link_to(s.at, place)?
+            ""
+        },
+        .Git => {
+            let to = checkout_of(p, s.name)
+            std.sys.Fs.make_dir_all("${p.temp()}/checkouts")?
+            let c = std.sys.command("sh")
+            c.args = ["-c", GIT, "sh", s.at.clone(), to.clone(), (s.branch ?? "").clone()]
+            c.timeout_ns = 300_000_000_000
+            let version = (std.sys.Process.run(c) catch {
+                std.sys.Nonzero { output } => fail Trouble { why: "git: ${output.stderr.trim()}" },
+                std.sys.IoError { kind, .. } => fail Trouble { why: "git does not start or takes too long: $kind" },
+            }).stdout.trim()
+            let inner = if s.path is .Some(x) { "$to/$x" } else { to.clone() }
+            if !publisher.catalog.there(inner) { fail Trouble { why: "`${s.path ?? ""}` is not in it" } }
+            link_to(inner, place)?
+            version
+        },
+        .Foundry => {
+            let .Some(mark) = foundry_rows.Shelf.mark(s.at)? else { fail Trouble { why: "Foundry has no repository `${s.at}`" } }
+            // It was of another kind before.
+            let was: Option<str> = try std.sys.Fs.read_link(place)
+            if was is .Some(_) { std.sys.Fs.remove(place)? }
+            let _ = publisher.copies.follow(s.at, s.path ?? "", place)?
+            mark
+        },
+    }
+}
+
+/// Brings one up to date, and writes down how that went. What was there stays when it fails.
+pub fn bring(p: publisher.catalog.Places, s: Source) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, foundry_rows.Shelf } {
+    let was = state(p, s, 0)
+    let (at, version, why): (i64, str, str) = try { (std.time.wall_ns() / 1_000_000_000, take(p, s)?, "") } catch {
+        Trouble { why } => (if was.at is .Some(t) { t.secs } else { 0 }, was.version.clone(), why),
+        rpcbin.Fault { text, .. } => (if was.at is .Some(t) { t.secs } else { 0 }, was.version.clone(), text),
+        std.sys.IoError { kind, path } => (if was.at is .Some(t) { t.secs } else { 0 }, was.version.clone(), "$path: $kind"),
+    }
+    if !why.is_empty() && was.error != .Some(why.replace("\n", " ")) { std.sys.Stdio.eprintln("source ${s.name}: $why") }
+    try { std.sys.Fs.make_dir_all("${p.temp()}/source_notes")?; std.sys.Fs.write_atomic(note_of(p, s.name), std.bytes.of_str("$at\n$version\n${why.replace("\n", " ")}\n"))? } catch { e => std.sys.Stdio.eprintln("${e.path}: ${e.kind}") }
+}
+
+priv fn state(p: publisher.catalog.Places, s: Source, books: u32) -> SourceState needs { std.sys.Fs } {
+    let w = [x.clone() for x in (std.sys.Fs.read_text(note_of(p, s.name)) ?? "0\n\n\n").split("\n")]
+    let t = std.num.parse_i64(w[0]) ?? 0
+    SourceState { name: s.name.clone(), books, at: if t > 0 { .Some(rpcbin.Time { secs: t }) } else { .None }, version: if w.len() > 1 { w[1].clone() } else { "" }, error: if w.len() > 2 && !w[2].is_empty() { .Some(w[2].clone()) } else { .None } }
+}
+
+/// All that are on; the books of one that is off or deleted are gone at once.
+pub fn bring_all(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, foundry_rows.Shelf, sql.Db, store.Place } {
+    let all: Vec<Source> = store.all<Source>() catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("the sources cannot be read: $text"); return } }
+    drop_gone(p, all)
+    for s in all { if s.enabled { bring(p, s) } }
+}
+
+/// Only the link of a folder goes, never the folder.
+pub fn drop_gone(p: publisher.catalog.Places, all: Vec<Source>) needs { std.sys.Fs } {
+    let on = [s.name.clone() for s in all if s.enabled]
+    for dir in ["sources", "checkouts", "source_notes"] {
+        for e in std.sys.Fs.list("${p.temp()}/$dir") ?? [] {
+            if on.contains(e.name) { continue }
+            let at = "${p.temp()}/$dir/${e.name}"
+            let link: Option<str> = try std.sys.Fs.read_link(at)
+            if link is .Some(_) || e.kind == .File { std.sys.Fs.remove(at) ?? () } else { std.sys.Fs.remove_tree(at) ?? () }
+        }
+    }
+}
+
+priv fn states(p: publisher.catalog.Places, all: Vec<Source>) -> Vec<SourceState> needs { std.sys.Fs } {
+    let found = publisher.catalog.scan(p)
+    let out: Vec<SourceState> = []
+    for s in all {
+        let n: u32 = 0
+        for f in found { if f.collection.id == "@${s.name}" { n = f.collection.books } }
+        out.push(state(p, s, n))
+    }
+    out
+}
+
+pub layer SourcesApi.Live(p: publisher.catalog.Places): SourcesApi needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, foundry_rows.Shelf } {
+    fn source_sync(name: std.Option<str>) -> std.Vec<SourceState> fails { rpcbin.Fault } {
+        let all = store.all<Source>()?
+        drop_gone(p, all)
+        if name is .Some(n) && !store.is_blank(n) {
+            all.retain() { s => s.name == n }
+            if all.is_empty() { fail rpcbin.declared(0, "there is no source `$n`", .None) }
+        }
+        for s in all { if s.enabled { bring(p, s) } }
+        states(p, all)
+    }
+    fn source_states() -> std.Vec<SourceState> fails { rpcbin.Fault } { states(p, store.all<Source>()?) }
+}

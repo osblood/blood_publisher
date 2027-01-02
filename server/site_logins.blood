@@ -1,58 +1,48 @@
-/// Who may read a site: names and hashed passwords, in a file per site that only we can read.
-/// They are not in the row of the site, so no call gives them out.
+/// Who may read a site: rows of the domain `readers`, in Foundry with the sites. So each publisher that has those has
+/// the same logins. A password is never kept, only its hash.
 namespace publisher.sites
 
-priv struct Known { user: str, salt: str, hash: str }
+/// Each request brings the password again, and each who has the repository can try words on a hash: about 5 ms.
+priv const ROUNDS: u32 = 20000
 
-/// Each request brings the password again, so this is not slow on purpose.
-priv const ROUNDS: u64 = 500
-
-priv fn hashed(salt: str, password: Vec<u8>) -> str {
+priv fn hashed(salt: str, password: Vec<u8>, rounds: u32) -> str {
     let all: Vec<u8> = std.bytes.of_str(salt)
     for b in password { all.push(b) }
     let h = std.enc.hex_str(std.hash.blake3(all))
-    for _ in 0..ROUNDS { h = std.enc.hex_str(std.hash.blake3(std.bytes.of_str("$salt$h"))) }
+    for _ in 0..rounds { h = std.enc.hex_str(std.hash.blake3(std.bytes.of_str("$salt$h"))) }
     h
 }
 
-priv fn file_of(p: publisher.catalog.Places, site: Site) -> str { "${p.data}/logins/${site.sid ?? "none"}" }
+priv fn known(site: Site) -> Vec<publisher.readers.Reader> needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.having<publisher.readers.Reader>([store.word_cell("site", site.sid ?? "none")])? }
 
-priv fn known(p: publisher.catalog.Places, site: Site) -> Vec<Known> needs { std.sys.Fs } {
-    let out: Vec<Known> = []
-    for l in (std.sys.Fs.read_text(file_of(p, site)) ?? "").split("\n") {
-        let w = [x.clone() for x in l.split("\t")]
-        if w.len() == 3 { out.push(Known { user: w[0].clone(), salt: w[1].clone(), hash: w[2].clone() }) }
-    }
-    out
-}
-
-priv fn keep(p: publisher.catalog.Places, site: Site, all: Vec<Known>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out = ""
-    for k in all { out.push("${k.user}\t${k.salt}\t${k.hash}\n") }
-    // Only for this user: 0700.
-    if !std.sys.Fs.exists("${p.data}/logins")? { std.sys.Fs.create_dir_mode("${p.data}/logins", 448)? }
-    std.sys.Fs.write_atomic(file_of(p, site), std.bytes.of_str(out))?
-}
-
-pub fn users(p: publisher.catalog.Places, site: Site) -> Vec<str> needs { std.sys.Fs } { [k.user.clone() for k in known(p, site)] }
+pub fn users(site: Site) -> Vec<str> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [k.user.clone() for k in known(site)?] }
 
 /// False: this user was there, and has another password now.
-pub fn set_login(p: publisher.catalog.Places, site: Site, user: str, password: str) -> bool needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.os.Errno } {
+pub fn set_login(site: Site, user: str, password: str) -> bool needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault, std.os.Errno } {
     let salt = std.enc.hex_str(std.sys.Random.bytes(16)?)
-    let all = [Known { user: k.user.clone(), salt: k.salt.clone(), hash: k.hash.clone() } for k in known(p, site) if k.user != user]
-    let new = all.len() == known(p, site).len()
-    let hash = hashed(salt, std.bytes.of_str(password))
-    all.push(Known { user: user.clone(), salt, hash })
-    keep(p, site, all)?
+    let row = publisher.readers.Reader { site: (site.sid ?? "").clone(), user: user.clone(), salt: salt.clone(), hash: hashed(salt, std.bytes.of_str(password), ROUNDS), rounds: ROUNDS }
+    let new = true
+    for k in known(site)? { if k.user == user { new = false; let _ = store.delete<publisher.readers.Reader>(k.sid ?? "")? } }
+    let _ = store.put<publisher.readers.Reader>(row)?
     new
 }
 
-pub fn drop_login(p: publisher.catalog.Places, site: Site, user: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    let was = known(p, site)
-    let all = [Known { user: k.user.clone(), salt: k.salt.clone(), hash: k.hash.clone() } for k in was if k.user != user]
-    if all.len() == was.len() { return false }
-    keep(p, site, all)?
-    true
+pub fn drop_login(site: Site, user: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let was = false
+    for k in known(site)? { if k.user == user { was = true; let _ = store.delete<publisher.readers.Reader>(k.sid ?? "")? } }
+    was
+}
+
+/// Files of before 2027, one for each site: they become rows, with the rounds they had.
+pub fn take_old_logins(data: str) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs } fails { rpcbin.Fault, std.sys.IoError } {
+    let files = std.sys.Fs.list("$data/logins") catch { std.sys.IoError { .. } => return }
+    for f in files {
+        for l in (std.sys.Fs.read_text("$data/logins/${f.name}") ?? "").split("\n") {
+            let w = [x.clone() for x in l.split("\t")]
+            if w.len() == 3 { let _ = store.put<publisher.readers.Reader>(publisher.readers.Reader { site: f.name.clone(), user: w[0].clone(), salt: w[1].clone(), hash: w[2].clone(), rounds: 500 })? }
+        }
+    }
+    std.sys.Fs.remove_tree("$data/logins")?
 }
 
 /// The name in the request, whether its password is right or not.
@@ -63,8 +53,8 @@ pub fn user_of(ask: webrpc.Ask) -> str {
     given[0..given.find(":") ?? 0].clone()
 }
 
-/// Whether the request has a login of this site.
-pub fn may_read(p: publisher.catalog.Places, site: Site, ask: webrpc.Ask) -> bool needs { std.sys.Fs } {
+/// Whether the request has a login of this site. `all`: those of every site.
+pub fn may_read(all: Vec<publisher.readers.Reader>, site: Site, ask: webrpc.Ask) -> bool {
     let .Some(h) = ask.header("authorization") else { return false }
     if h.len() < 6 || !std.text.eq_ignore_ascii_case(h[0..h.floor_char_boundary(6)], "basic ") { return false }
     let given = std.enc.base64_decode_vec(std.bytes.of_str(h[6..h.len()].trim()), .Standard) ?? []
@@ -74,8 +64,9 @@ pub fn may_read(p: publisher.catalog.Places, site: Site, ask: webrpc.Ask) -> boo
     let user = [given[n] for n in 0..i]
     let password = [given[n] for n in i + 1..given.len()]
     let good = false
-    for k in known(p, site) {
-        if std.crypto.ct_eq(user, std.bytes.of_str(k.user)) && std.crypto.ct_eq(std.bytes.of_str(hashed(k.salt, password)), std.bytes.of_str(k.hash)) { good = true }
+    for k in all {
+        if site.sid != .Some(k.site.clone()) { continue }
+        if std.crypto.ct_eq(user, std.bytes.of_str(k.user)) && std.crypto.ct_eq(std.bytes.of_str(hashed(k.salt, password, k.rounds)), std.bytes.of_str(k.hash)) { good = true }
     }
     good
 }

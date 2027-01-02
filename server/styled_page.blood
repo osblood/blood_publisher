@@ -71,7 +71,7 @@ priv fn look_of(p: publisher.catalog.Places, site: Site, style: str) -> str need
     // Any book of this site has the same fonts, when the one with the style is not made itself.
     for s in site.sections { for b in s.books { if !publisher.catalog.there(page) { page = p.page_of(site.made(b)) } } }
     for face in cuts(std.sys.Fs.read_text(page) ?? "", "@font-face {", "}") { if face.contains("font/woff2") && !face.contains("bootstrap-icons") { out.push("$face\n") } }
-    let folder = "${p.code}/$style/title"
+    let folder = "${p.folder(style)}/title"
     let files = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return out }
     for f in files {
         if !f.name.ends_with(".md") { continue }

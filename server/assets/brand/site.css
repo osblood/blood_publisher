@@ -1,0 +1,30 @@
+/* The colours of the page: change these first. */
+:root{--space:#030812;--head:#FFFFFF;--text:#D3E0EF;--blue:#8FC1F2}
+/* background.jpg: NASA, 'Ocean clouds seen from space', free Unsplash licence, https://unsplash.com/photos/yZygONrUBe8 (cropped, darkened) */
+*{box-sizing:border-box}
+html{background:var(--space);color-scheme:dark}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--space) url(background.jpg) 50% 0/cover no-repeat}
+body{margin:0;color:var(--text);font:17px/1.5 Inter,"Helvetica Neue",Arial,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:56px 24px 72px}
+h1{margin:0 0 36px;color:var(--head);font-size:clamp(30px,4.4vw,46px);line-height:1.12;letter-spacing:-.02em}
+.books{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:40px 32px}
+article{display:flex;flex-direction:column}
+.pic{display:block;border-radius:12px;overflow:hidden;line-height:0;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 14px 36px rgba(0,0,0,.45)}
+.pic img{width:100%;height:auto;transition:transform .35s ease}
+article:hover .pic img{transform:scale(1.03)}
+section+section{margin-top:72px}
+h2{margin:0 0 22px;padding-top:18px;border-top:1px solid rgba(190,215,242,.38);color:var(--head);font-size:28px;line-height:1.2;letter-spacing:-.015em}
+h3{margin:16px 0 4px;font-size:22px;line-height:1.25;letter-spacing:-.01em}
+h3 a{color:var(--head);text-decoration:none}
+h3 a:hover{text-decoration:underline}
+p{margin:0;color:var(--text)}
+.do{display:flex;gap:10px;margin-top:auto;padding-top:14px}
+.do a{padding:8px 20px;border:1px solid rgba(190,215,242,.55);border-radius:8px;color:#fff;font-weight:600;font-size:16px;text-decoration:none;background:rgba(6,18,36,.55)}
+.do a:hover{border-color:#fff}
+.do .read{background:var(--blue);border-color:var(--blue);color:#06203C}
+.do .read:hover{background:#fff}
+a:focus-visible{outline:3px solid #E58A93;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.pic img{transition:none}article:hover .pic img{transform:none}}
+.logo{display:block;max-height:64px;max-width:320px;margin:0 0 28px}
+.line{margin:-24px 0 40px;font-size:20px}
+.line:empty{display:none}

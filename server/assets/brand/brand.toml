@@ -1,0 +1,29 @@
+# What a site with this brand says. The books themselves are never changed.
+
+# The title on the page of the site, and a line under it. Empty: the title of the site.
+title = ""
+line  = ""
+
+# A template of hdocs for the books and their PDFs. Empty: that of each book. A file template.toml here goes before it.
+template = ""
+
+# Words that may not be left. Without this line: every `find` below that counts for all books.
+# never = ["Old Name"]
+
+# Put other words in the place of some. The rules go from top to bottom: the longest name first.
+# [[replace]]
+# find = "Old Name Ltd"
+# with = "New Name"
+#
+# [[replace]]
+# match    = "(?i)old\\s*name"     # an expression; $1 in `with` is its first group
+# with     = "New Name"
+# files    = ["*.md", "*.svg"]     # only in these
+# books    = ["*product_strategy*"] # only in these
+
+# Leave out a part with its heading, or a whole page.
+# [[leave_out]]
+# heading = "Sold Through*"
+#
+# [[leave_out]]
+# page = "*the_local_channel.md"

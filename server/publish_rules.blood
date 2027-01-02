@@ -1,0 +1,6 @@
+/// The rules of `publish` that its schema cannot say.
+namespace publisher.publish
+
+impl store.Rules for Shown {
+    fn before(mut x: Self) fails { rpcbin.Fault } { if !publisher.sites.is_inside(x.book) || x.book.contains("|") { fail store.refused("book: `${x.book}` is not the id of a book") } }
+}

@@ -37,7 +37,7 @@ priv fn as_name(s: str) -> str {
 }
 
 /// Where a book is on its site.
-pub fn SiteBook.at(b: SiteBook) -> str { if b.path is .Some(at) { at.clone() } else { as_name(std.path.file_name(b.book) ?? b.book.clone()) } }
+pub fn SiteBook.at(b: SiteBook) -> str { if b.path is .Some(at) { at.clone() } else { as_name(publisher.catalog.name_of(b.book)) } }
 
 priv fn said(x: Option<str>) -> Option<str> { if x is .Some(t) && !store.is_blank(t) { .Some(t.trim()) } else { .None } }
 
@@ -54,6 +54,9 @@ impl store.Rules for Site {
         }
         x.style_from = said(x.style_from)
         if x.style_from is .Some(b) && !is_book(b) { fail no("style_from: `$b` is not the id of a book") }
+        x.brand = said(x.brand)
+        if x.brand is .Some(b) && !is_name(b) { fail no("brand: `$b` may only have a-z, 0-9, _ and -") }
+        if x.brand is .Some(_) && x.style_from is .Some(_) { fail no("brand, style_from: a site has one of them, not both") }
         if !is_name(x.name) { fail no("name: `${x.name}` may only have a-z, 0-9, _ and -, and starts with a letter or digit") }
         if x.name == publisher.links.AT { fail no("name: `${x.name}` is where the secret links are") }
         let seen: Vec<str> = []

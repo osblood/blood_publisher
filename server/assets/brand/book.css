@@ -1,0 +1,6 @@
+/* Put in every book of the site, as the last style of the page. Empty: each book keeps its own look.
+   These are the colours of the pages of a book, light and dark. Take the comment signs away to use them.
+
+:root,[data-bs-theme=light]{--ebook-accent:#1f5fae}
+[data-bs-theme=dark]{--ebook-accent:#8fc1f2}
+*/

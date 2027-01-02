@@ -12,19 +12,17 @@ priv fn need(name: str) -> Site needs { sql.Db, store.Place } fails { rpcbin.Fau
 
 priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } }
 
-/// The logins of a deleted site go too. The files are looked at before the rows: so a login of a site
-/// that is made at this moment is never taken for an old one.
-pub fn forget_logins(p: publisher.catalog.Places) needs { sql.Db, store.Place, std.sys.Fs, std.sys.Stdio } fails { rpcbin.Fault } {
-    let files = std.sys.Fs.list("${p.data}/logins") catch { std.sys.IoError { .. } => return }
-    let sids = [(s.sid ?? "").clone() for s in store.all<Site>()?]
-    for f in files {
-        if sids.contains(f.name) { continue }
-        std.sys.Fs.remove("${p.data}/logins/${f.name}") catch { e => std.sys.Stdio.eprintln("${e.path}: ${e.kind}: the logins of a deleted site are still there") }
-    }
+/// The logins of a deleted site go too.
+pub fn forget_logins() needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let sids = store.sids<Site>()?
+    for r in store.all<publisher.readers.Reader>()? { if !sids.contains(r.site) { let _ = store.delete<publisher.readers.Reader>(r.sid ?? "")? } }
 }
 
 /// What is made for this site of a book: that book, or it in the style of another one.
-pub fn Site.made(s: Site, b: SiteBook) -> str { publisher.catalog.styled(b.book, s.style_from) }
+pub fn Site.made(s: Site, b: SiteBook) -> str { publisher.catalog.styled(b.book, s.look()) }
+
+/// The look of its books: a brand, or another book.
+pub fn Site.look(s: Site) -> Option<str> { if s.brand is .Some(b) { .Some("#$b") } else { s.style_from.clone() } }
 
 /// All that sites show in the style of another book, each once.
 pub fn styled_books() -> Vec<str> needs { sql.Db, store.Place, std.sys.Stdio } {
@@ -41,7 +39,8 @@ priv fn missing(p: publisher.catalog.Places, s: Site, b: SiteBook) -> Vec<str> n
     let out: Vec<str> = []
     if b.form != .Pdf && !publisher.catalog.there(p.page_of(made)) { out.push("html not made") }
     if b.form != .Html && !publisher.catalog.there(p.pdf_of(made)) { out.push("pdf not made") }
-    if b.picture is .Some(f) && !publisher.catalog.there("${p.code}/${b.book}/$f") { out.push("no such picture") }
+    if b.picture is .Some(f) && !publisher.catalog.there("${p.folder(b.book)}/$f") { out.push("no such picture") }
+    for l in (std.sys.Fs.read_text(p.notes_of(made)) ?? "").split("\n") { if !l.is_empty() { out.push(l.clone()) } }
     out
 }
 
@@ -50,23 +49,27 @@ pub layer SitesApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publis
         let site = need(login.site_name)?
         if store.is_blank(login.user) || login.user.contains(":") || login.user.contains("\t") || login.user.contains("\n") { fail store.refused("user: must not be blank, and has no `:`") }
         if login.password.is_empty() { fail store.refused("password: must not be empty") }
-        try { set_login(p, site, login.user, login.password)? } catch {
-            std.sys.IoError { kind, path, .. } => fail rpcbin.Fault { status: 1, code: -32603, text: "$path: $kind" },
+        try { set_login(site, login.user, login.password)? } catch {
             std.os.Errno { .. } => fail rpcbin.Fault { status: 1, code: -32603, text: "there are no random numbers" },
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
         }
     }
 
     fn site_login_delete(login: SiteLogin) -> bool fails { rpcbin.Fault } {
         let site = need(login.site_name)?
-        drop_login(p, site, login.user) catch { e => fail failed(e) }
+        drop_login(site, login.user)?
     }
 
-    fn site_login_list(site_name: str) -> std.Vec<str> fails { rpcbin.Fault } { users(p, need(site_name)?) }
+    fn site_login_list(site_name: str) -> std.Vec<str> fails { rpcbin.Fault } { users(need(site_name)?)? }
 
     fn site_check(site_name: str) -> std.Vec<SiteMissing> fails { rpcbin.Fault } {
         let out: Vec<SiteMissing> = []
         let site = need(site_name)?
         if site.style_from is .Some(x) && publisher.catalog.about(p, x) is .None { out.push(SiteMissing { site_name: site_name.clone(), book: x.clone(), what: "no such book" }) }
+        if site.brand is .Some(x) {
+            let faults: Vec<str> = if publisher.catalog.there(p.look("#$x")) { publisher.brands.rules_of(p, x).faults.clone() } else { ["no such brand"] }
+            for f in faults { out.push(SiteMissing { site_name: site_name.clone(), book: "", what: f.clone() }) }
+        }
         for s in site.sections {
             for b in s.books { for what in missing(p, site, b) { out.push(SiteMissing { site_name: site_name.clone(), book: b.book.clone(), what: what.clone() }) } }
         }

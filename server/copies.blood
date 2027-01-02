@@ -1,0 +1,47 @@
+/// Folders in the temp space that follow one in a Foundry repository.
+namespace publisher.copies
+
+/// The repository of the publisher: the rows of its settings in `_osis/`, and the brands in `brands/`.
+pub const REPO: str = "publisher"
+
+/// `path<tab>hash` of each file as it was taken. The name begins with a dot, so it is never a page of a book.
+priv fn list_of(to: str) -> str { "$to/.taken" }
+
+priv fn taken(to: str) -> Map<str, str> needs { std.sys.Fs } {
+    let out: Map<str, str> = Map.new()
+    for l in (std.sys.Fs.read_text(list_of(to)) ?? "").split("\n") {
+        let w = [x.clone() for x in l.split("\t")]
+        if w.len() == 2 { let _ = out.insert(w[0].clone(), w[1].clone()) }
+    }
+    out
+}
+
+/// Makes `to` what `folder` in the repository is; only what differs is read and written. How many files changed.
+pub fn follow(repo: str, folder: str, to: str) -> u64 needs { foundry_rows.Shelf, std.sys.Fs } fails { rpcbin.Fault, std.sys.IoError } {
+    let start = if folder.is_empty() { "" } else { "$folder/" }
+    let had = taken(to)
+    let now: Map<str, str> = Map.new()
+    let n: u64 = 0
+    for (path, hash) in foundry_rows.Shelf.files(repo, folder)? {
+        if !path.starts_with(start) { continue }
+        let rel = path[start.len()..path.len()].clone()
+        // A name that leads out of the folder, and what is of Foundry itself.
+        if !publisher.sites.is_inside(rel) || rel.starts_with(".") || rel.starts_with("_osis/") { continue }
+        let _ = now.insert(rel.clone(), hash.clone())
+        if had.get_cloned(rel) == .Some(hash.clone()) && publisher.catalog.there("$to/$rel") { continue }
+        let bytes = foundry_rows.Shelf.read(repo, path)?
+        std.sys.Fs.make_dir_all(std.path.parent("$to/$rel") ?? to)?
+        std.sys.Fs.write_atomic("$to/$rel", bytes)?
+        n += 1
+    }
+    for rel in had.keys() {
+        if now.contains(rel) { continue }
+        if publisher.catalog.there("$to/$rel") { std.sys.Fs.remove("$to/$rel")? }
+        n += 1
+    }
+    let lines = ["$k\t${now.get_cloned(k) ?? ""}" for k in now.keys()]
+    lines.sort()
+    std.sys.Fs.make_dir_all(to)?
+    std.sys.Fs.write_atomic(list_of(to), std.bytes.of_str(std.text.join(lines, "\n")))?
+    n
+}

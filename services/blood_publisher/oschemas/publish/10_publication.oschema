@@ -4,12 +4,26 @@ PublishState = "queued" | "running" | "done" | "failed"
 
 # The last time a book was made; forgotten at a restart.
 Publication = {
-  book:      str           # Book.id; "<Book.id>|<Book.id>" is the first in the style of the second, for a site with style_from
+  book:      str           # Book.id; "<Book.id>|<Book.id>" is the first in the style of the second, for a site with style_from; "<Book.id>|#<Brand.name>" in a brand
   state:     PublishState
   asked_at:  otime
   ended_at?: otime
   changed:   bool          # done, and the HTML differs from before
   error?:    str           # failed: what hdocs said
+}
+
+# Shown [rootobject]
+# A book that stands on the page `/` for who may read all books. Its pages are in the temp space, and made again when they are gone.
+Shown = {
+  book: str @nonblank @index @unique  # Book.id
+}
+
+# What takes room in the temp space, and what of it nobody needs.
+TempState = {
+  path:    str
+  files:   u32
+  bytes:   u64
+  unused:  u32  # files of books that are on no site, link or `/` any more
 }
 
 # -32000

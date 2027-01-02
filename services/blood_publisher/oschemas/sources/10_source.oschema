@@ -1,0 +1,28 @@
+# blood_publisher.sources — where books come from, beside the repositories in the code folder
+
+SourceKind = "folder" | "git" | "foundry"
+
+# Source [rootobject]
+# A place with books: each folder with a booklet.toml, at most 5 deep. Their ids are @<name>/<path>.
+Source = {
+  name:    str @nonblank @index @unique  # a-z 0-9 _ -
+  kind:    SourceKind
+  at:      str @nonblank                 # folder: absolute path on this Hero; git: its address; foundry: name of a repository here
+  branch?: str                           # git; ?=its default one
+  path?:   str                           # git, foundry: only this folder of it
+  enabled: bool @index                   # false=its books are not there
+}
+
+# How the copy in the temp space stands.
+SourceState = {
+  name:    str
+  books:   u32
+  at?:     otime  # last time it was brought up to date; ?=not yet
+  version: str    # commit; folder=""
+  error?:  str
+}
+
+# -32000
+SourceNotFound = {
+  message: str
+}

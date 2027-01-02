@@ -1,0 +1,42 @@
+/// The page of a site with a brand: `site.html` of the brand, with what is known put in, and the files beside it.
+namespace publisher.sites
+
+/// Files of a brand that a visitor may have. The rules and the templates are not for them.
+pub fn is_shown(path: str) -> bool {
+    let low = std.text.ascii_lower_str(path)
+    if low.starts_with("pages/") { return false }
+    for e in [".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"] { if low.ends_with(e) { return true } }
+    false
+}
+
+priv fn cards_of(shelves: Vec<Shelf>) -> str {
+    let out = ""
+    for s in shelves {
+        out.push("<section>\n<h2>${webrpc.escape(s.title)}</h2>\n<div class=\"books\">\n")
+        for c in s.cards { out.push(card(c)) }
+        out.push("</div>\n</section>\n")
+    }
+    out
+}
+
+/// What goes in the page beside its books.
+pub struct Head { pub title: str, pub line: str = "", pub logo: str = "" }
+
+/// `{{title}}`, `{{line}}`, `{{logo}}` and `{{sections}}`. Other words between braces stay as they are.
+pub fn branded(html: str, head: Head, shelves: Vec<Shelf>) -> str {
+    let e = webrpc.escape(head.title)
+    let mark = if head.logo.is_empty() { "" } else { "<img class=\"logo\" src=\"_brand/${webrpc.encode_path(head.logo)}\" alt=\"$e\">" }
+    // The sections last: what people wrote in them is not looked at again.
+    let out = html.replace("{{title}}", e).replace("{{line}}", webrpc.escape(head.line)).replace("{{logo}}", mark).replace("{{sections}}", cards_of(shelves))
+    let i: Option<u64> = try out.rfind("</body>")
+    if i is .Some(n) { "${out[0..n]}${publisher.measure.SCRIPT}\n${out[n..out.len()]}" } else { "$out${publisher.measure.SCRIPT}" }
+}
+
+pub fn brand_page(p: publisher.catalog.Places, site: Site, brand: str, shelves: Vec<Shelf>) -> str needs { std.sys.Fs } {
+    let look = p.look("#$brand")
+    let r = publisher.brands.rules_of(p, brand)
+    let logo = ""
+    for f in ["logo.webp", "logo.png", "logo.svg"] { if publisher.catalog.there("$look/$f") { logo = f.clone() } }
+    let html = std.sys.Fs.read_text("$look/site.html") ?? publisher.brands.FIRST_HTML
+    branded(html, Head { title: if r.title.is_empty() { r.applied("", "x.md", site.title) } else { r.title.clone() }, line: r.line.clone(), logo }, shelves)
+}

@@ -31,6 +31,27 @@ CREATE TABLE IF NOT EXISTS seen_part (
 ) WITHOUT ROWID;
 "
 
+/// The statistics. They have a file of their own, `stats.sqlite`, on this Hero only: losing it loses no setting.
+pub service Kept {
+    fn write_down(all: Vec<Note>) fails { rpcbin.Fault }
+    fn uses() -> Vec<publisher.links.LinkUse> fails { rpcbin.Fault }
+    fn list(f: publisher.links.ViewFilter) -> Vec<publisher.links.View> fails { rpcbin.Fault }
+    fn totals(f: publisher.links.ViewFilter) -> publisher.links.ViewTotals fails { rpcbin.Fault }
+    fn forget(link: str) -> i64 fails { rpcbin.Fault }
+    fn forget_gone(there: Vec<str>) fails { rpcbin.Fault }
+    fn drop_old() fails { rpcbin.Fault }
+}
+
+pub layer Kept.Live: Kept needs { sql.Db, std.sys.Clock } {
+    fn write_down(all: Vec<Note>) fails { rpcbin.Fault } { publisher.views.write_down(all) catch { e => fail store.broken(e) } }
+    fn uses() -> Vec<publisher.links.LinkUse> fails { rpcbin.Fault } { publisher.views.uses() catch { e => fail store.broken(e) } }
+    fn list(f: publisher.links.ViewFilter) -> Vec<publisher.links.View> fails { rpcbin.Fault } { publisher.views.list(f, now()) catch { e => fail store.broken(e) } }
+    fn totals(f: publisher.links.ViewFilter) -> publisher.links.ViewTotals fails { rpcbin.Fault } { publisher.views.totals(f, now()) catch { e => fail store.broken(e) } }
+    fn forget(link: str) -> i64 fails { rpcbin.Fault } { publisher.views.forget(link) catch { e => fail store.broken(e) } }
+    fn forget_gone(there: Vec<str>) fails { rpcbin.Fault } { publisher.views.forget_gone(there) catch { e => fail store.broken(e) } }
+    fn drop_old() fails { rpcbin.Fault } { publisher.views.drop_old(now()) catch { e => fail store.broken(e) } }
+}
+
 pub fn make_tables() needs { sql.Db } fails { sql.Error } { sql.exec_script(TABLES)? }
 
 /// What is read, and through which way in.

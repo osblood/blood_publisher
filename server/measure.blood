@@ -20,14 +20,14 @@ priv fn mark() -> str { std.enc.hex_str(std.hash.blake3(std.bytes.of_str("$SCRIP
 
 /// Beside the server: gives every page that has none its copy for readers, and all of them a new one after
 /// a change of the script. And once an hour it throws away what is too old to keep.
-pub fn tend(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place } {
-    let stamp = "${p.data}/reader.version"
+pub fn tend(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, publisher.views.Kept } {
+    let stamp = "${p.temp()}/reader.version"
     let same = (std.sys.Fs.read_text(stamp) ?? "") == mark()
     let all = [b.id.clone() for b in publisher.catalog.all_books(p) if b.url is .Some(_)]
     for id in publisher.sites.styled_books() { if publisher.catalog.there(p.page_of(id)) { all.push(id.clone()) } }
     for id in all {
         if same && publisher.catalog.there("${p.reader_of(id)}.gz") { continue }
-        publisher.publish.for_readers(p, id, "${p.data}/reader.work") catch {
+        publisher.publish.for_readers(p, id, "${p.temp()}/reader.work") catch {
             publisher.publish.Failed { why } => std.sys.Stdio.eprintln("$id: $why"),
             std.sys.IoError { kind, path } => std.sys.Stdio.eprintln("$path: $kind"),
         }
@@ -37,6 +37,6 @@ pub fn tend(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Process, st
     let last: i64 = 0
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
         let t = std.time.wall_ns() / 1_000_000_000
-        if t >= last + 3600 { last = t; publisher.views.drop_old(t) catch { e => std.sys.Stdio.eprintln("old views: $e") } }
+        if t >= last + 3600 { last = t; publisher.views.Kept.drop_old() catch { rpcbin.Fault { text, .. } => std.sys.Stdio.eprintln("old views: $text") } }
     }
 }

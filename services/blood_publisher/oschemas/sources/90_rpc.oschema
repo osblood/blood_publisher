@@ -1,0 +1,7 @@
+service SourcesApi {
+  version:     "1.0.0"
+  description: "Places with books: a folder, a git repository, or a repository in Foundry"
+
+  source_sync(name?: str) -> [SourceState] error: SourceNotFound  # SLOW; takes what is new; ?=all. Also by itself, as often as publish.schedule_get
+  source_states()         -> [SourceState] @readonly
+}

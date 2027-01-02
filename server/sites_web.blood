@@ -12,7 +12,7 @@ priv fn one_file(ask: webrpc.Ask, folder: str, path: str, headers: Vec<webrpc.ht
     webrpc.files([webrpc.Mount { at: "/", folder: folder.clone(), headers: all }], webrpc.Ask { method: ask.method.clone(), path: "/${webrpc.encode_path(path)}", headers: [h.clone() for h in ask.headers] })
 }
 
-priv fn pdf_name(b: SiteBook) -> str { "${std.path.file_name(b.book) ?? b.at()}.pdf" }
+priv fn pdf_name(b: SiteBook) -> str { "${publisher.catalog.name_of(b.book)}.pdf" }
 
 priv fn picture_of(b: SiteBook, intro: bool) -> Option<str> { if b.picture is .Some(f) { .Some(f.clone()) } else if intro { .Some("intro.svg") } else { .None } }
 
@@ -30,6 +30,14 @@ priv fn shelves(p: publisher.catalog.Places, site: Site) -> Vec<Shelf> needs { s
         if cards.len() > 0 { out.push(Shelf { title: s.title.clone(), cards }) }
     }
     out
+}
+
+pub fn background() -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(BACKGROUND), .Standard) ?? [] }
+
+/// The words of the cards, as the brand says them.
+priv fn said_by(p: publisher.catalog.Places, brand: str, all: Vec<Shelf>) -> Vec<Shelf> needs { std.sys.Fs } {
+    let r = publisher.brands.rules_of(p, brand)
+    [Shelf { title: r.applied("", "x.md", s.title), cards: [Card { title: r.applied("", "x.md", c.title), line: r.applied("", "x.md", c.line), ..c.clone() } for c in s.cards] } for s in all]
 }
 
 /// How a reader came in: at the address of the site itself, or through a link to it.
@@ -54,16 +62,20 @@ pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: w
     // The links on the page are relative: they need the slash.
     let .Some(below) = rest else { return webrpc.redirect("${way.base}/") }
     if below.is_empty() {
-        let r = webrpc.html(if site.style_from is .Some(_) { styled_page(site.title, shelves(p, site)) } else { page(site.title, shelves(p, site)) })
+        let r = webrpc.html(if site.brand is .Some(b) { brand_page(p, site, b, said_by(p, b, shelves(p, site))) } else if site.style_from is .Some(_) { styled_page(site.title, shelves(p, site)) } else { page(site.title, shelves(p, site)) })
         r.headers.push(plain("cache-control", "no-cache"))
         return r
     }
     if below == "_background.jpg" {
-        let all = std.enc.base64_decode_vec(std.bytes.of_str(BACKGROUND), .Standard) ?? []
-        return webrpc.Reply { status: 200, headers: [plain("content-type", "image/jpeg"), plain("cache-control", DAY)], body: .Bytes { all } }
+        return webrpc.Reply { status: 200, headers: [plain("content-type", "image/jpeg"), plain("cache-control", DAY)], body: .Bytes { all: background() } }
     }
     if below == "_look.css" && site.style_from is .Some(style) {
         return webrpc.Reply { status: 200, headers: [plain("content-type", "text/css; charset=utf-8"), plain("cache-control", "private, max-age=300")], body: .Bytes { all: std.bytes.of_str(look_of(p, site, style)) } }
+    }
+    if below.starts_with("_brand/") && site.brand is .Some(b) {
+        let f = webrpc.clean_path(below[7..below.len()]) ?? ""
+        if !is_shown(f) { return webrpc.not_found() }
+        return one_file(ask, p.look("#$b"), f, [plain("cache-control", "no-cache"), plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")])
     }
     if below == "_events" { return if ask.method == "GET" { webrpc.events(publisher.publish.SITE_NEWS) } else { webrpc.read_only() } }
     let i: Option<u64> = try below.find("/")
@@ -80,7 +92,17 @@ pub fn answer(p: publisher.catalog.Places, site: Site, rest: Option<str>, ask: w
             if file == webrpc.encode_path(pdf_name(b)) && b.form != .Html { publisher.views.pdf_opened(ask, here, way.count, notes); return pdf_for_readers(p, ask, site.made(b)) }
             if file == "_picture" && picture_of(b, true) is .Some(f) {
                 // An svg opened by itself could run code: not here.
-                return one_file(ask, "${p.code}/${b.book}", f, [plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")])
+                let guard = plain("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+                let folder = p.folder(b.book)
+                if site.brand is .Some(x) {
+                    let own = "${p.look("#$x")}/pages/${publisher.catalog.name_of(b.book)}"
+                    if publisher.catalog.there("$own/$f") { folder = own }
+                    if std.text.ascii_lower_str(f).ends_with(".svg") && publisher.catalog.there("$folder/$f") {
+                        let text = publisher.brands.rules_of(p, x).applied(b.book, f, std.sys.Fs.read_text("$folder/$f") ?? "")
+                        return webrpc.Reply { status: 200, headers: [plain("content-type", "image/svg+xml"), plain("x-content-type-options", "nosniff"), plain("cache-control", "no-cache"), guard], body: .Bytes { all: std.bytes.of_str(text) } }
+                    }
+                }
+                return one_file(ask, folder, f, [guard])
             }
             return webrpc.not_found()
         }

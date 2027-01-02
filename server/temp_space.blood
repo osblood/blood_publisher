@@ -1,0 +1,87 @@
+/// The temp space: what has to be there, and the rest away. All of it is made from the sources and the settings, so
+/// losing it costs only time.
+namespace publisher.temp
+
+/// Made for each book.
+priv const MADE: [str; 7] = ["books", "made", "notes", "pdf", "pdf_wanted", "reader", "styled"]
+
+/// A book in one look, and whether its PDF is used.
+pub struct Want { pub id: str, pub pdf: bool }
+
+priv fn add(mut all: Vec<Want>, id: str, pdf: bool) {
+    for i in 0..all.len() { if all[i].id == id { if pdf { all[i].pdf = true }; return } }
+    all.push(Want { id: id.clone(), pdf })
+}
+
+/// Every book that `/`, a site or a link shows.
+pub fn wanted() -> Vec<Want> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out: Vec<Want> = []
+    for s in store.all<publisher.publish.Shown>()? { add(mut out, s.book, false) }
+    for s in store.all<publisher.sites.Site>()? { for part in s.sections { for b in part.books { add(mut out, s.made(b), b.form != .Html) } } }
+    for l in store.all<publisher.links.Link>()? { if l.book is .Some(b) { add(mut out, b, l.form == .Pdf) } }
+    out
+}
+
+/// Asks for what is used and not made: after a loss of the temp space that is everything.
+pub fn mend(p: publisher.catalog.Places, line: view std.sync.Mutex<publisher.publish.Line>) -> u32 needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
+    let n: u32 = 0
+    for w in wanted()? {
+        let (book, look) = publisher.catalog.both_of(w.id)
+        if publisher.catalog.about(p, book) is .None || (!look.is_empty() && !publisher.catalog.there(p.look(look))) { continue }
+        if w.pdf { publisher.catalog.want_pdf(p, w.id) catch { e => fail rpcbin.Fault { status: 1, code: -32603, text: "${e.path}: ${e.kind}" } } }
+        if publisher.catalog.there(p.page_of(w.id)) && (!w.pdf || publisher.catalog.there(p.pdf_of(w.id))) { continue }
+        if publisher.publish.failed_lately(line, w.id) { continue }
+        let _ = publisher.publish.ask(line, w.id)
+        n += 1
+    }
+    n
+}
+
+priv fn walk(at: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(at) ?? [] { if e.kind == .Dir { walk("$at/${e.name}", mut out) } else { out.push("$at/${e.name}") } }
+}
+
+/// The files of books that nobody is shown any more.
+priv fn unused(p: publisher.catalog.Places, all: Vec<Want>) -> Vec<str> needs { std.sys.Fs } {
+    let keep: Map<str, bool> = Map.new()
+    for w in all {
+        for f in [p.page_of(w.id), "${p.page_of(w.id)}.gz", p.reader_of(w.id), "${p.reader_of(w.id)}.gz", p.stamp_of(w.id), p.notes_of(w.id)] { let _ = keep.insert(f.clone(), true) }
+        if w.pdf { for f in [p.pdf_of(w.id), p.pdf_mark(w.id)] { let _ = keep.insert(f.clone(), true) } }
+    }
+    let files: Vec<str> = []
+    for kind in MADE { walk("${p.temp()}/$kind", mut files) }
+    [f.clone() for f in files if keep.get_cloned(f) is .None]
+}
+
+/// Folders with nothing in them go too, from the inside out.
+priv fn prune(at: str, top: bool) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(at) ?? [] { if e.kind == .Dir { prune("$at/${e.name}", false) } }
+    if !top && (std.sys.Fs.list(at) ?? [std.sys.DirEntry { name: "?", kind: .File }]).is_empty() { std.sys.Fs.remove_tree(at) ?? () }
+}
+
+pub fn clean(p: publisher.catalog.Places) -> u32 needs { sql.Db, store.Place, std.sys.Fs } fails { rpcbin.Fault } {
+    let n: u32 = 0
+    for f in unused(p, wanted()?) { std.sys.Fs.remove(f) catch { std.sys.IoError { .. } => continue }; n += 1 }
+    for kind in MADE { prune("${p.temp()}/$kind", true) }
+    publisher.sources.drop_gone(p, store.all<publisher.sources.Source>()?)
+    n
+}
+
+pub fn state(p: publisher.catalog.Places) -> publisher.publish.TempState needs { sql.Db, store.Place, std.sys.Fs } fails { rpcbin.Fault } {
+    let all: Vec<str> = []
+    walk(p.temp(), mut all)
+    let bytes: u64 = 0
+    for f in all { if (try std.sys.Fs.stat(f)) is .Ok(s) { bytes += s.len } }
+    publisher.publish.TempState { path: p.temp(), files: all.len().to_u32(), bytes, unused: unused(p, wanted()?).len().to_u32() }
+}
+
+/// Before 2027 what was made stood beside the settings, and a book was on `/` because its page was there.
+pub fn move_old(p: publisher.catalog.Places) needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault, std.sys.IoError } {
+    if publisher.catalog.there(p.temp()) { return }
+    std.sys.Fs.make_dir_all(p.temp())?
+    for kind in ["books", "made", "pdf", "pdf_wanted", "reader", "styled"] { if publisher.catalog.there("${p.data}/$kind") { std.sys.Fs.rename("${p.data}/$kind", "${p.temp()}/$kind")? } }
+    for f in ["reader.version", "reader.work"] { if publisher.catalog.there("${p.data}/$f") { std.sys.Fs.remove("${p.data}/$f") ?? () } }
+    if publisher.catalog.there("${p.data}/work") { std.sys.Fs.remove_tree("${p.data}/work")? }
+    let known = [w.id.clone() for w in wanted()?]
+    for b in publisher.catalog.all_books(p) { if b.url is .Some(_) && !known.contains(b.id) { let _ = store.put<publisher.publish.Shown>(publisher.publish.Shown { book: b.id.clone() })? } }
+}

@@ -1,0 +1,43 @@
+# blood_publisher.brands — a brand is a folder brands/<name> in the Foundry repository `publisher`: what a site, and its books on that site, look like and say
+
+BrandFile = {
+  path: str   # in the folder of the brand
+  size: u64
+}
+
+Brand = {
+  name:    str          # a-z 0-9 _ -
+  title:   str
+  files:   [BrandFile]
+  sites:   [str]        # Site names that use it
+  faults:  [str]        # what is wrong in brand.toml; []=good
+}
+
+BrandNew = {
+  name:  str
+  from?: str            # another brand; ?=the one in the program
+}
+
+BrandFileReq = {
+  brand: str
+  path:  str
+}
+
+BrandFileSet = {
+  brand: str
+  path:  str
+  text?: str
+  data?: obin           # a picture, at most 1 MiB; else text
+}
+
+# What the words of a brand do to a text.
+BrandTry = {
+  brand: str
+  book:  str            # Book.id, for rules that are only for some books; ""=none
+  text:  str
+}
+
+# -32000
+BrandNotFound = {
+  message: str
+}

@@ -42,6 +42,12 @@ pub fn in_vain(last: Option<Publication>, changed_at: i64, t: i64) -> bool {
     last is .Some(x) && x.state == .Failed && x.asked_at.secs > changed_at && t < x.asked_at.secs + 3600
 }
 
+/// Failed in the last hour: asking again at once does not help.
+pub fn failed_lately(line: view std.sync.Mutex<Line>, id: str) -> bool needs { std.sys.Clock } {
+    let t = now().secs
+    line.with { mut l => l.last.get_view(id) is .Some(x) && x.state == .Failed && t < x.asked_at.secs + 3600 }
+}
+
 /// Asks for each published book whose sources are newer. `styled`: those that sites show in the style of another book.
 pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, styled: Vec<str>) -> u32 needs { std.sys.Fs, std.sys.Clock } {
     let n: u32 = 0
@@ -85,6 +91,7 @@ pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
 pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place } {
     fn book_publish(book: str) -> Publication fails { rpcbin.Fault } {
         let .Some(b) = publisher.catalog.find(p, book) else { fail unknown(book) }
+        if store.having<Shown>([store.word_cell("book", b.id)])?.is_empty() { let _ = store.put<Shown>(Shown { book: b.id.clone() })? }
         ask(line, b.id)
     }
 
@@ -94,19 +101,20 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
             .Some(b) => b.id.clone(),
             .None => if webrpc.clean_path(webrpc.encode_path(book)) is .Some(c) && c == book { book.clone() } else { fail unknown(book) },
         }
-        // Also as sites show it in the style of another book.
         let was = false
-        let all: Vec<str> = [id.clone()]
-        for x in publisher.sites.styled_books() { if x.starts_with("$id|") { all.push(x.clone()) } }
-        for one in all {
-            if forget(p, line, one) catch { e => fail failed(e) } { was = true }
-        }
+        for s in store.having<Shown>([store.word_cell("book", id)])? { was = true; let _ = store.delete<Shown>(s.sid ?? "")? }
+        // What a site or a link still shows stays.
+        if !publisher.temp.wanted()?.any({ w => w.id == id }) { if forget(p, line, id) catch { e => fail failed(e) } { was = true } }
         was
     }
 
     fn publish_all() -> u32 fails { rpcbin.Fault } {
         let n: u32 = 0
-        for b in publisher.catalog.all_books(p) { let _ = ask(line, b.id); n += 1 }
+        for b in publisher.catalog.all_books(p) {
+            if store.having<Shown>([store.word_cell("book", b.id)])?.is_empty() { let _ = store.put<Shown>(Shown { book: b.id.clone() })? }
+            let _ = ask(line, b.id)
+            n += 1
+        }
         n
     }
 
@@ -131,6 +139,9 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
         fail rpcbin.declared(0, "`$id` was not made since the start of this service", .None)
     }
 
+    fn temp_get() -> TempState fails { rpcbin.Fault } { publisher.temp.state(p)? }
+    fn temp_clean() -> u32 fails { rpcbin.Fault } { publisher.temp.clean(p)? }
+
     fn publication_list() -> std.Vec<Publication> fails { rpcbin.Fault } { line.with { mut l => l.last.values() } }
 }
 
@@ -143,7 +154,7 @@ priv fn forget(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, id:
     let page = p.page_of(id)
     if !std.sys.Fs.exists(page)? { return false }
     std.sys.Fs.remove(page)?
-    for f in ["$page.gz", p.reader_of(id), "${p.reader_of(id)}.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+    for f in ["$page.gz", p.reader_of(id), "${p.reader_of(id)}.gz", p.stamp_of(id), p.pdf_of(id), p.pdf_mark(id), p.notes_of(id)] { if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
     true
 }
 
@@ -168,7 +179,7 @@ pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u6
 {
     while (try std.tasks.sleep(std.time.millis(50))) is .Ok(_) {
         while next(line) is .Some(id) {
-            let out: Result<bool, str> = try { .Ok(make(p, id, "${p.data}/work/$me")?) } catch {
+            let out: Result<bool, str> = try { .Ok(make(p, id, "${p.temp()}/work/$me")?) } catch {
                 Failed { why } => .Err(why),
                 std.sys.IoError { kind, path } => .Err("$path: $kind"),
             }
@@ -253,8 +264,21 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     std.sys.Fs.make_dir_all(work)?
     let pdf = std.sys.Fs.exists(p.pdf_mark(id))?
     let (book, like) = publisher.catalog.both_of(id)
-    let style = if like.is_empty() { "" } else { "${p.code}/$like" }
-    if publisher.catalog.there("${p.code}/$book/ready.html") { take_ready("${p.code}/$book", work, pdf)? } else { run_hdocs("${p.code}/$book", style, work, pdf)? }
+    let brand = if like.starts_with("#") { like[1..like.len()].clone() } else { "" }
+    let style = if like.is_empty() || !brand.is_empty() { "" } else { p.folder(like) }
+    let source = p.folder(book)
+    let notes: Vec<str> = []
+    if !brand.is_empty() {
+        if !publisher.catalog.there(p.look(like)) { fail Failed { why: "there is no brand `$brand`" } }
+        source = "$work/source"
+        let (left, has) = publisher.brands.dress(p, book, brand, publisher.brands.Wardrobe { copy: source.clone(), look: "$work/look" })?
+        notes = left
+        if has { style = "$work/look" }
+        if pdf && publisher.catalog.there("$source/ready.html") { fail Failed { why: "only its finished PDF is here, and a brand cannot change that: show it as a page" } }
+    }
+    if publisher.catalog.there("$source/ready.html") { take_ready(source, work, pdf)? } else { run_hdocs(source, style, work, pdf)? }
+    let told = p.notes_of(id)
+    if notes.len() > 0 { std.sys.Fs.make_dir_all(std.path.parent(told) ?? p.data)?; std.sys.Fs.write_atomic(told, std.bytes.of_str(std.text.join(notes, "\n")))? } else if publisher.catalog.there(told) { std.sys.Fs.remove(told)? }
     let made = "$work/book-ebook.html"
     if !std.sys.Fs.exists(made)? { fail Failed { why: "hdocs made no $made" } }
     if pdf {
@@ -285,11 +309,39 @@ priv fn tail(s: str) -> str {
 }
 
 /// Pulls what changed and refreshes, every so many minutes. The first time is one period after the start.
-pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place } {
+pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf } {
     let last = std.sys.Clock.now() / 1_000_000_000
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
         let every = minutes(p).to_u64() * 60
         let t = std.sys.Clock.now() / 1_000_000_000
-        if every > 0 && t >= last + every { last = t; let _ = pull(p, line) }
+        if every > 0 && t >= last + every { last = t; publisher.sources.bring_all(p); let _ = pull(p, line) }
+    }
+}
+
+priv const LOOK_SECS: u64 = 5
+priv const CLEAN_SECS: u64 = 3600
+
+/// Follows the brands in Foundry, makes what is used and not there, and once an hour takes away what nobody uses.
+pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf } {
+    let mark = ""
+    let said = ""
+    let n: u64 = 0
+    publisher.sources.bring_all(p)
+    while true {
+        try {
+            if foundry_rows.Shelf.mark(publisher.copies.REPO)? is .Some(now) && now != mark {
+                let _ = publisher.brands.follow(p)?
+                mark = now
+                let _ = refresh(p, line, publisher.sites.styled_books())
+            }
+            said = ""
+        } catch { rpcbin.Fault { text, .. } => if text != said { std.sys.Stdio.eprintln("the brands in Foundry: $text"); said = text.clone() } }
+        try {
+            let _ = publisher.temp.mend(p, line)?
+            // Not at the start: the rows may still have to come from Foundry.
+            if n % (CLEAN_SECS / LOOK_SECS) == CLEAN_SECS / LOOK_SECS - 1 { let _ = publisher.temp.clean(p)? }
+        } catch { rpcbin.Fault { text, .. } => std.sys.Stdio.eprintln("the temp space: $text") }
+        n += 1
+        if (try std.tasks.sleep(std.time.millis(LOOK_SECS.to_i64() * 1000))) is .Err(_) { return }
     }
 }

@@ -1,0 +1,43 @@
+/// A book in a brand, on files in memory.
+namespace publisher.brands
+
+priv fn place(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.write_text(path, text)?
+}
+
+test "a book is dressed in a copy: words, pages of the brand, template and style; its source stays" {
+    provide { std.sys.MemFs } {
+        let p = publisher.catalog.Places { code: "/c", data: "/d", hidden: [] }
+        place("/c/r/b/booklet.toml", "title = \"Old Book\"\ntemplate = \"clean\"\n[toc]\ntemplate = \"x\"\n")?
+        place("/c/r/b/01_a.md", "Old words, old.png ![Old](img/old.svg)")?
+        place("/c/r/b/02_b.md", "Old page")?
+        place("/c/r/b/img/old.svg", "<text>Old</text>")?
+        place("/d/temp/brands/x/brand.toml", "never = [\"Old\"]\n[[replace]]\nfind = \"Old\"\nwith = \"New\"\n[[leave_out]]\npage = \"02_*\"\n")?
+        place("/d/temp/brands/x/template.toml", "name = \"brand\"\n")?
+        place("/d/temp/brands/x/book.css", "a{color:red}")?
+        place("/d/temp/brands/x/pages/b/img/old.svg", "<text>mine</text>")?
+        place("/d/temp/brands/x/pages/b/09_extra.md", "only here, older")?
+        place("/c/r/b/title/a.md", "<style>b{}</style>\n# Old cover")?
+        let (notes, has) = dress(p, "r/b", "x", Wardrobe { copy: "/w", look: "/s" })?
+        assert has && std.sys.Fs.exists("/s/templates/brand_x.toml")?
+        assert std.sys.Fs.read_text("/w/01_a.md")? == "New words, old.png ![New](img/old.svg)"
+        assert !std.sys.Fs.exists("/w/02_b.md")? && std.sys.Fs.read_text("/w/img/old.svg")? == "<text>mine</text>" && std.sys.Fs.exists("/w/09_extra.md")?
+        assert std.sys.Fs.read_text("/s/booklet.toml")? == "template = \"brand_x\"\ntitle = \"New Book\"\n[toc]\ntemplate = \"x\"\n"
+        assert std.sys.Fs.read_text("/s/title/title.md")? == "<style>b{}</style>\n<style>\na{color:red}\n</style>\n" && std.sys.Fs.read_text("/w/title/a.md")?.contains("New cover")
+        assert std.sys.Fs.read_text("/c/r/b/01_a.md")?.starts_with("Old words")
+        // `old.png` in the text is for a reader, so it is told.
+        assert notes.contains("still says Old: 01_a.md") && !notes.contains("still says Old: img/old.svg")
+    }
+}
+
+test "what a new brand begins with is good, and has all its places" {
+    assert read(FIRST_TOML).faults.is_empty() && read(FIRST_TOML).never.is_empty()
+    let page = publisher.sites.branded(FIRST_HTML, publisher.sites.Head { title: "A & {{sections}}", line: "b", logo: "logo.svg" }, [])
+    assert page.contains("<h1>A &amp; ") && page.contains("_brand/logo.svg") && !page.contains("{{title}}") && !page.contains("{{line}}")
+}
+
+test "a visitor gets the look of a brand, and not its rules" {
+    assert publisher.sites.is_shown("site.css") && publisher.sites.is_shown("img/a.PNG")
+    assert !publisher.sites.is_shown("brand.toml") && !publisher.sites.is_shown("template.toml") && !publisher.sites.is_shown("pages/b/x.svg") && !publisher.sites.is_shown("site.html")
+}

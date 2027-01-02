@@ -1,0 +1,249 @@
+/// The rules of a brand, `brand.toml`, and what they do to the files of a book. Nothing here reads or writes a file.
+namespace publisher.brands
+
+/// One `[[replace]]`.
+pub struct Swap { priv found: regex.Matcher, priv with_: str, priv keep_case: bool, priv files: Vec<str>, priv books: Vec<str> }
+
+/// One `[[leave_out]]`: whole pages, or the part below a heading.
+pub struct Leave { priv pages: Vec<str>, priv heading: str, priv books: Vec<str> }
+
+pub struct Rules {
+    pub title: str = "",
+    /// Under the title of the site.
+    pub line: str = "",
+    /// The name of a template of hdocs; `template.toml` in the brand goes before it.
+    pub template: str = "",
+    priv swaps: Vec<Swap> = [],
+    priv leaves: Vec<Leave> = [],
+    /// What may not be left in a book.
+    pub never: Vec<str> = [],
+    pub faults: Vec<str> = [],
+}
+
+/// `*` is any text, also with a `/` in it, and `?` one sign.
+pub fn fits(pattern: str, path: str) -> bool {
+    let p = std.bytes.of_str(pattern)
+    let s = std.bytes.of_str(path)
+    let i: u64 = 0
+    let j: u64 = 0
+    let star: Option<(u64, u64)> = .None
+    while j < s.len() {
+        if i < p.len() && p[i] == '*' { star = .Some((i, j)); i += 1; continue }
+        if i < p.len() && (p[i] == '?' || p[i] == s[j]) { i += 1; j += 1; continue }
+        let .Some((a, b)) = star else { return false }
+        star = .Some((a, b + 1))
+        i = a + 1
+        j = b + 1
+    }
+    while i < p.len() && p[i] == '*' { i += 1 }
+    i == p.len()
+}
+
+/// The whole path, or only the name at its end. No patterns: everything.
+priv fn any_fits(patterns: Vec<str>, path: str) -> bool {
+    if patterns.is_empty() { return true }
+    for p in patterns { if fits(p, path) || fits(p, std.path.file_name(path) ?? "") { return true } }
+    false
+}
+
+priv fn is_word(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128 }
+
+/// Plain words as an expression. As a whole word: `Hero` is not in `Heroes`.
+priv fn plain(words: str, whole: bool, any_case: bool) -> str {
+    let b = std.bytes.of_str(words)
+    let out = std.bytes.Bytes.new()
+    if any_case { out.push_str("(?i)") }
+    if whole && b.len() > 0 && is_word(b[0]) && b[0] < 128 { out.push_str("\\b") }
+    for c in b {
+        // A blank is also the end of a line in the text.
+        if c == ' ' { out.push_str("\\s+"); continue }
+        if !is_word(c) { out.push_byte('\\') }
+        out.push_byte(c)
+    }
+    if whole && b.len() > 0 && is_word(b[b.len() - 1]) && b[b.len() - 1] < 128 { out.push_str("\\b") }
+    out.to_str() catch { std.Malformed => words.clone() }
+}
+
+priv fn is_one_of(x: str, all: str) -> bool { all.split(" ").contains(x) }
+
+priv fn at(t: toml.Value, key: str) -> Option<toml.Value> {
+    if t is .Table { entries } { for e in entries { if e.key == key { return .Some(e.value.clone()) } } }
+    .None
+}
+priv fn word(t: toml.Value, key: str) -> str { if at(t, key) is .Some(.Str { v }) { v.clone() } else { "" } }
+priv fn flag(t: toml.Value, key: str, none: bool) -> bool { if at(t, key) is .Some(.Bool { v }) { v } else { none } }
+/// One text, or a list of them.
+priv fn words(t: toml.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match at(t, key) {
+        .Some(.Str { v }) => out.push(v.clone()),
+        .Some(.Array { items }) => for i in items { if i is .Str { v } { out.push(v.clone()) } },
+        _ => (),
+    }
+    out
+}
+priv fn tables(t: toml.Value, key: str) -> Vec<toml.Value> { if at(t, key) is .Some(.Array { items }) { [i.clone() for i in items if i is .Table { .. }] } else { [] } }
+
+/// What is wrong stands in `faults`, and that rule does nothing: a site is not lost by one bad line.
+pub fn read(text: str) -> Rules {
+    let t = toml.parse(text) catch { toml.Error { .. } => return Rules { faults: ["brand.toml is not TOML"] } }
+    let r = Rules { title: word(t, "title"), line: word(t, "line"), template: word(t, "template"), never: words(t, "never") }
+    if t is .Table { entries } { for e in entries { if !is_one_of(e.key, "title line template never replace leave_out") { r.faults.push("brand.toml: `${e.key}` is not known") } } }
+    let n: u64 = 0
+    for x in tables(t, "replace") {
+        n += 1
+        let find = word(x, "find")
+        let expression = word(x, "match")
+        if find.is_empty() == expression.is_empty() { r.faults.push("replace $n: give `find` or `match`"); continue }
+        let .Some(_) = at(x, "with") else { r.faults.push("replace $n: there is no `with`"); continue }
+        let any_case = flag(x, "any_case", false)
+        let source = if find.is_empty() { expression.clone() } else { plain(find, flag(x, "whole", true), any_case) }
+        let m = regex.Matcher.compile(source, regex.CompileOptions { budget: .Runtime }) catch { regex.Refused { .. } => { r.faults.push("replace $n: `$source` is no expression"); continue } }
+        if m.is_match_bytes_at([], 0) { r.faults.push("replace $n: `$source` also fits nothing at all"); continue }
+        let with_ = word(x, "with")
+        // In plain words a `$` is a `$`.
+        if !find.is_empty() { with_ = with_.replace("$$", "$$$$") }
+        r.swaps.push(Swap { found: m, with_, keep_case: any_case, files: words(x, "files"), books: words(x, "books") })
+        if !find.is_empty() && at(x, "files") is .None && at(x, "books") is .None && at(t, "never") is .None && !word(x, "with").contains(find) { r.never.push(find) }
+    }
+    n = 0
+    for x in tables(t, "leave_out") {
+        n += 1
+        let l = Leave { pages: words(x, "page"), heading: word(x, "heading"), books: words(x, "books") }
+        if l.pages.is_empty() && l.heading.is_empty() { r.faults.push("leave_out $n: give `page`, `heading` or both"); continue }
+        r.leaves.push(l)
+    }
+    r
+}
+
+/// Whether this page is not in the book for this brand.
+pub fn Rules.drops(r: Rules, book: str, path: str) -> bool {
+    for l in r.leaves { if l.heading.is_empty() && any_fits(l.books, book) && any_fits(l.pages, path) { return true } }
+    false
+}
+
+/// The level of a heading and its words; 0 for another line.
+priv fn heading_of(line: str) -> (u64, str) {
+    let n: u64 = 0
+    let b = std.bytes.of_str(line)
+    while n < b.len() && b[n] == '#' { n += 1 }
+    if n == 0 || n > 6 || n >= b.len() || b[n] != ' ' { return (0, "") }
+    (n, line[n..line.len()].trim().clone())
+}
+
+/// A heading goes with all below it, up to the next one of its level or higher.
+priv fn without(text: str, heading: str) -> str {
+    let out: Vec<str> = []
+    let gone: u64 = 0
+    let fence = false
+    for line in text.split("\n") {
+        if line.trim().starts_with("```") { fence = !fence } else if !fence {
+            let (level, said) = heading_of(line)
+            if level > 0 {
+                if gone > 0 && level <= gone { gone = 0 }
+                if gone == 0 && fits(heading, said) { gone = level }
+            }
+        }
+        if gone == 0 { out.push(line.clone()) }
+    }
+    std.text.join(out, "\n")
+}
+
+@derive(Copy) pub enum Kind { Page, Drawing, Setting, Other }
+
+pub fn kind_of(path: str) -> Kind {
+    let low = std.text.ascii_lower_str(path)
+    if low.ends_with(".md") { .Page } else if low.ends_with(".svg") || low.ends_with(".html") { .Drawing } else if low.ends_with("booklet.toml") { .Setting } else { .Other }
+}
+
+/// A piece of a file: `.1` says whether its words may be changed. The name of a picture or a page is not for the reader,
+/// and another name would break the link.
+priv fn pieces(text: str, kind: Kind) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    let b = std.bytes.of_str(text)
+    let from_: u64 = 0
+    let i: u64 = 0
+    match kind {
+        .Drawing => while i < b.len() {
+            if b[i] != '<' { i += 1; continue }
+            if i > from_ { out.push((text[from_..i].clone(), true)) }
+            let end = (text.find_from(">", i) ?? (b.len() - 1)) + 1
+            out.push((text[i..end].clone(), false))
+            from_ = end
+            i = end
+        },
+        .Page => while i < b.len() {
+            let end: u64 = 0
+            for (sign, stop) in [("](", ")"), ("src=\"", "\""), ("href=\"", "\"")] {
+                if b[i] == std.bytes.of_str(sign)[0] && i + sign.len() <= b.len() && b.slice(i, i + sign.len()) == std.bytes.of_str(sign) { end = text.find_from(stop, i + sign.len()) ?? b.len() }
+            }
+            if end == 0 && b[i] == 'h' && (i + 8 <= b.len()) && (b.slice(i, i + 7) == std.bytes.of_str("http://") || b.slice(i, i + 8) == std.bytes.of_str("https://")) {
+                end = i
+                while end < b.len() && b[end] > 32 && b[end] != ')' && b[end] != '>' && b[end] != '"' && b[end] != '`' { end += 1 }
+            }
+            if end == 0 { i += 1; continue }
+            if i > from_ { out.push((text[from_..i].clone(), true)) }
+            out.push((text[i..end].clone(), false))
+            from_ = end
+            i = end
+        },
+        .Setting => {
+            let first = true
+            for line in text.split("\n") {
+                if !first { out.push(("\n", false)) }
+                first = false
+                let key = line[0..line.find("=") ?? 0].trim()
+                let n = line.find("=") ?? 0
+                out.push((line[0..n].clone(), false))
+                out.push((line[n..line.len()].clone(), is_one_of(key, "title subtitle author left center right")))
+            }
+            return out
+        },
+        .Other => { out.push((text.clone(), false)); return out },
+    }
+    if from_ < b.len() { out.push((text[from_..b.len()].clone(), true)) }
+    out
+}
+
+/// `OURWORLD` becomes `PARTNER X` when the rule looks at no case.
+priv fn is_loud(s: str) -> bool { s.len() > 1 && std.text.ascii_upper_str(s) == s && std.text.ascii_lower_str(s) != s }
+
+priv fn swapped(s: Swap, text: str) -> str {
+    let out = ""
+    let from_: u64 = 0
+    for c in s.found.captures_all(text) {
+        let .Some((a, b)) = c.group(0) else { continue }
+        if b <= a || a < from_ { continue }
+        out.push(text[from_..a].clone())
+        let new = regex.expand_template(s.with_, std.bytes.of_str(text), c).to_str() catch { std.Malformed => text[a..b].clone() }
+        out.push(if s.keep_case && is_loud(text[a..b]) { std.text.ascii_upper_str(new) } else { new })
+        from_ = b
+    }
+    out.push(text[from_..text.len()].clone())
+    out
+}
+
+/// A file of the book as this brand has it.
+pub fn Rules.applied(r: Rules, book: str, path: str, text: str) -> str {
+    let kind = kind_of(path)
+    let whole = text.clone()
+    if kind is .Page { for l in r.leaves { if !l.heading.is_empty() && any_fits(l.books, book) && any_fits(l.pages, path) { whole = without(whole, l.heading) } } }
+    let swaps = [s.clone() for s in r.swaps if any_fits(s.books, book) && any_fits(s.files, path)]
+    if swaps.is_empty() { return whole }
+    let out = ""
+    for (piece, free) in pieces(whole, kind) {
+        let now = piece.clone()
+        if free { for s in swaps { now = swapped(s, now) } }
+        out.push(now)
+    }
+    out
+}
+
+/// The words of `never` that are still in this file, for a reader to see.
+pub fn Rules.left_in(r: Rules, path: str, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.never.is_empty() { return out }
+    let seen = std.text.ascii_lower_str(std.text.join([p.0.clone() for p in pieces(text, kind_of(path)) if p.1], "\n"))
+    for w in r.never { if !w.is_empty() && seen.contains(std.text.ascii_lower_str(w)) { out.push(w.clone()) } }
+    out
+}

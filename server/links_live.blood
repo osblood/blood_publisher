@@ -25,9 +25,9 @@ pub fn plain_address(said: str) -> Option<str> {
 }
 
 /// The views of a deleted link go too.
-pub fn forget_views() needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+pub fn forget_views() needs { sql.Db, store.Place, publisher.views.Kept } fails { rpcbin.Fault } {
     let there = store.sids<Link>()?
-    publisher.views.forget_gone(there) catch { e => fail store.broken(e) }
+    publisher.views.Kept.forget_gone(there)?
 }
 
 priv fn ready(p: publisher.catalog.Places, line: view std.sync.Mutex<publisher.publish.Line>, book: str, form: LinkForm) needs { std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
@@ -36,7 +36,7 @@ priv fn ready(p: publisher.catalog.Places, line: view std.sync.Mutex<publisher.p
     if b.stale || b.url is .None || (form == .Pdf && !publisher.catalog.there(p.pdf_of(book))) { let _ = publisher.publish.ask(line, book) }
 }
 
-pub layer LinksApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): LinksApi needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub layer LinksApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): LinksApi needs { publisher.views.Kept, sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn link_make(ask: LinkAsk) -> std.Vec<Link> fails { rpcbin.Fault } {
         if ask.count == 0 || ask.count > MAKE_MOST { fail store.refused("count: from 1 to $MAKE_MOST") }
         if ask.site is .Some(s) && !store.is_blank(s) && !store.exists<publisher.sites.Site>(s)? { fail store.refused("site: there is no site `$s`") }
@@ -53,15 +53,15 @@ pub layer LinksApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publis
         out
     }
 
-    fn link_uses() -> std.Vec<LinkUse> fails { rpcbin.Fault } { publisher.views.uses() catch { e => fail store.broken(e) } }
+    fn link_uses() -> std.Vec<LinkUse> fails { rpcbin.Fault } { publisher.views.Kept.uses()? }
 
-    fn view_list(filter: ViewFilter) -> std.Vec<View> fails { rpcbin.Fault } { publisher.views.list(filter, std.time.wall_ns() / 1_000_000_000) catch { e => fail store.broken(e) } }
+    fn view_list(filter: ViewFilter) -> std.Vec<View> fails { rpcbin.Fault } { publisher.views.Kept.list(filter)? }
 
-    fn view_totals(filter: ViewFilter) -> ViewTotals fails { rpcbin.Fault } { publisher.views.totals(filter, std.time.wall_ns() / 1_000_000_000) catch { e => fail store.broken(e) } }
+    fn view_totals(filter: ViewFilter) -> ViewTotals fails { rpcbin.Fault } { publisher.views.Kept.totals(filter)? }
 
     fn view_forget(link: str) -> u32 fails { rpcbin.Fault } {
         if !store.exists<Link>(link)? { fail rpcbin.declared(0, "there is no link `$link`", .None) }
-        (publisher.views.forget(link) catch { e => fail store.broken(e) }).to_u32()
+        publisher.views.Kept.forget(link)?.to_u32()
     }
 
     fn address_set(address: str) -> str fails { rpcbin.Fault } {
