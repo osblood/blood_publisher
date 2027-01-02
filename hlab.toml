@@ -1,0 +1,19 @@
+# What is in this repo. hlab has the rules: `hlab make` lists what it can do here.
+# blood_publisher: the domain `http` is of the library webrpc, see scripts/oschema.sh
+# The program is hpub. The service keeps the name blood_publisher.
+
+oschema = "scripts/oschema.sh"
+
+[[program]]
+name = "hpub"
+dir = "server"
+
+[[task]]
+name = "happ-check"
+line = "Check the screens with hnav"
+run = [["scripts/happ_check.sh"]]
+
+[[task]]
+name = "test-integration"
+line = "Against the service that runs here"
+run = [["integration_test/brands.sh"], ["integration_test/run.sh"]]
