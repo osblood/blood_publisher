@@ -18,9 +18,11 @@ pub struct Line {
     priv next: i64,
     priv taken: Vec<str>,
     priv silent: bool,
+    /// Sources are being fetched.
+    priv fetching: bool,
 }
 
-pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [], pulling: false, checked: 0, next: 0, taken: [], silent: false } }
+pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [], pulling: false, checked: 0, next: 0, taken: [], silent: false, fetching: false } }
 
 priv fn now() -> rpcbin.Time needs { std.sys.Clock } { rpcbin.Time { secs: std.time.wall_ns() / 1_000_000_000 } }
 
@@ -72,6 +74,34 @@ pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, sty
         n += 1
     }
     n
+}
+
+/// The books that failed before this start, as they stand among the problems: else each start would make them again in vain.
+pub fn recall(line: view std.sync.Mutex<Line>) needs { publisher.problems.Notes } fails { rpcbin.Fault } {
+    for x in publisher.problems.Notes.rows(false)? {
+        if x.kind != "book" { continue }
+        let at = rpcbin.Time { secs: x.last }
+        line.with { mut l => let _ = l.last.insert(x.what.clone(), Publication { book: x.what.clone(), state: .Failed, asked_at: at, ended_at: .Some(at), error: .Some(x.text.clone()) }) }
+    }
+}
+
+/// A time that outlives a stop. 0: it is not there, or it is in the future.
+priv fn kept_time(p: publisher.catalog.Places, name: str) -> i64 needs { std.sys.Fs, std.sys.Clock } {
+    let t = std.num.parse_i64((std.sys.Fs.read_text("${p.data}/$name") ?? "").trim()) ?? 0
+    if t > now().secs { 0 } else { t }
+}
+priv fn keep_now(p: publisher.catalog.Places, name: str) needs { std.sys.Fs, std.sys.Clock } { std.sys.Fs.write_atomic("${p.data}/$name", std.bytes.of_str("${now().secs}\n")) ?? () }
+/// When the last check for newer versions began.
+priv const PULLED: str = "pulled"
+priv const CLEANED: str = "cleaned"
+
+/// What is going on, and when the next check is.
+pub fn publish_rest(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, mut r: rpcbin.Resting) needs { std.sys.Fs, std.sys.Clock } {
+    let (books, fetching) = line.with { mut l => (l.waiting.len() + l.running.len(), l.pulling || l.fetching) }
+    if books > 0 { r.busy.push("$books book${if books == 1 { " is" } else { "s are" }} made") }
+    if fetching { r.busy.push("newer versions are fetched") }
+    let every = minutes(p).to_i64() * 60
+    if every > 0 { r.wake_by(std.num.max(kept_time(p, PULLED) + every, now().secs)) }
 }
 
 /// Minutes, when nobody chose.
@@ -352,29 +382,39 @@ priv fn tail(s: str) -> str {
     t[t.floor_char_boundary(t.len() - 7000)..t.len()].clone()
 }
 
-/// Pulls what changed and refreshes, every so many minutes. The first time is one period after the start.
+/// Takes what is new of all sources.
+priv fn fetch(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, foundry_rows.Shelf } {
+    line.with { mut l => l.fetching = true }
+    publisher.sources.bring_all(p)
+    line.with { mut l => l.fetching = false }
+}
+
+/// Pulls what changed and refreshes, every so many minutes, also counted over a stop: the service may sleep in between.
+/// The very first time is one period after the start.
 pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf, publisher.problems.Notes } {
-    let last = std.sys.Clock.now() / 1_000_000_000
+    if kept_time(p, PULLED) == 0 { keep_now(p, PULLED) }
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
-        let every = minutes(p).to_u64() * 60
-        let t = std.sys.Clock.now() / 1_000_000_000
+        let every = minutes(p).to_i64() * 60
         let wall = now().secs
-        line.with { mut l => l.next = if last + every > t { wall + (last + every - t).to_i64() } else { wall } }
-        if every > 0 && t >= last + every { last = t; publisher.sources.bring_all(p); let _ = pull(p, line) }
+        let next = std.num.max(kept_time(p, PULLED) + every, wall)
+        line.with { mut l => l.next = next }
+        if every > 0 && next == wall { keep_now(p, PULLED); fetch(p, line); let _ = pull(p, line) }
     }
 }
 
 priv const LOOK_SECS: u64 = 5
 /// Between two looks at what may be wrong.
 priv const CHECK_SECS: u64 = 60
-priv const CLEAN_SECS: u64 = 3600
+priv const CLEAN_SECS: i64 = 3600
 
 /// Follows the brands in Foundry, makes what is used and not there, and once an hour takes away what nobody uses.
 pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf, publisher.problems.Notes } {
     let mark = ""
     let said = ""
     let n: u64 = 0
-    publisher.sources.bring_all(p)
+    // After that `keep_time` does it: this service starts many times a day.
+    if !publisher.catalog.there("${p.temp()}/sources") { fetch(p, line) }
+    if kept_time(p, CLEANED) == 0 { keep_now(p, CLEANED) }
     while true {
         try {
             if foundry_rows.Shelf.mark(publisher.copies.REPO)? is .Some(now) && now != mark {
@@ -388,7 +428,7 @@ pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs 
         try {
             let _ = publisher.temp.mend(p, line)?
             // Not at the start: the rows may still have to come from Foundry.
-            if n % (CLEAN_SECS / LOOK_SECS) == CLEAN_SECS / LOOK_SECS - 1 { let _ = publisher.temp.clean(p)? }
+            if n >= CHECK_SECS / LOOK_SECS && now().secs >= kept_time(p, CLEANED) + CLEAN_SECS { keep_now(p, CLEANED); let _ = publisher.temp.clean(p)? }
             // Once a minute, and the first time when what is missing had time to be made.
             if n % (CHECK_SECS / LOOK_SECS) == 1 { publisher.problems.look(p)? }
         } catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("the temp space: $text"); publisher.problems.Notes.told(.Server, publisher.problems.Wrong { what: "temp space", text }) } }

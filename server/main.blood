@@ -37,7 +37,7 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.Abou
 
 /// `ours`: our methods; those of the library come after them.
 priv layer App(ours: Vec<rpcbin.Method>, p: publisher.catalog.Places, who_reads: Readers, line: std.sync.Mutex<publisher.publish.Line>, held: std.sync.Mutex<webrpc.http.Held>): rpcbin.Handler
-    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, publisher.views.Kept, publisher.problems.Notes, foundry_rows.Shelf }
+    needs { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, publisher.views.Kept, publisher.problems.Notes, foundry_rows.Shelf, foundry_rows.Main }
 {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         if index < ours.len() {
@@ -76,6 +76,11 @@ priv layer App(ours: Vec<rpcbin.Method>, p: publisher.catalog.Places, who_reads:
         provide { rpcbin.Caller.Is(who) } {
             provide { Site.Web(p, who_reads, held) } { webrpc.rpc_follow(index - ours.len(), who, query)? }
         }
+    }
+    fn rest() -> rpcbin.Resting {
+        let r = foundry_rows.resting()
+        publisher.publish.publish_rest(p, line, mut r)
+        r
     }
 }
 
@@ -119,19 +124,17 @@ priv fn run(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Reade
 }
 
 /// What lasts as long as the server.
-priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers) -> u8
+priv fn attend(server: rpcbin.Server, p: publisher.catalog.Places, who_reads: Readers, watch: std.sys.SignalWatcher) -> u8
     needs { std.os.Libc, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.tasks.Tasks, sql.Db, sql.sqlite.Sqlite, store.Place, store.Forms, publisher.views.Kept, publisher.problems.Notes, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn }
-    fails { std.sys.IoError }
 {
-    let watch = rpcbin.stop_signals()?
     let line = std.sync.Mutex.new(publisher.publish.Line.new())
     let held = std.sync.Mutex.new(webrpc.http.Held.new())
+    publisher.publish.recall(line) catch { rpcbin.Fault { text, .. } => std.sys.Stdio.eprintln("what failed before is not known: $text") }
     let bus = rpcbin.Bus.new()
     let code = run(server, p, who_reads, line, held, bus, watch)
     rpcbin.Bus.close(move bus)
     webrpc.http.Held.close(std.sync.Mutex.into_inner(move held))
     let _ = std.sync.Mutex.into_inner(move line)
-    std.sys.Signals.close(move watch) ?? ()
     code
 }
 
@@ -155,6 +158,16 @@ priv fn part_stats(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Cloc
 
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve(about: command_line.About) -> u8
+    needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
+{
+    // Before all that takes time or starts a thread: a stop then is a clean one too.
+    let watch = rpcbin.stop_signals() catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("$NAME: $kind"); return 1 } }
+    let code = serve_with(about, watch)
+    std.sys.Signals.close(move watch) ?? ()
+    code
+}
+
+priv fn serve_with(about: command_line.About, watch: std.sys.SignalWatcher) -> u8
     needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Process, std.tasks.Tasks }
 {
     let hero = "${std.sys.Env.var("HOME") ?? ""}/hero"
@@ -186,7 +199,8 @@ priv fn serve(about: command_line.About) -> u8
                     publisher.sites.take_old_logins(p.data)?
                     publisher.temp.move_old(p)?
                     std.sys.Fs.make_dir_all(p.site())?
-                    attend(server, p, who_reads)?
+                    foundry_rows.fresh()
+                    attend(server, p, who_reads, watch)
                 }
             }
         }

@@ -1,0 +1,40 @@
+namespace publisher.publish
+
+test "while books are made it is no time to sleep, and the next check counts from the last one, also after a start" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let p = publisher.catalog.Places { code: "/code", data: "/data", hidden: [] }
+        std.sys.Fs.make_dir_all("/data")?
+        let line = std.sync.Mutex.new(Line.new())
+        defer { let _ = std.sync.Mutex.into_inner(move line) }
+        let t = now().secs
+        std.sys.write_text("/data/schedule", "60\n")?
+        std.sys.write_text("/data/$PULLED", "${t - 600}\n")?
+        let quiet = rpcbin.Resting {}
+        publish_rest(p, line, mut quiet)
+        assert quiet.busy.is_empty() && quiet.wake_at == t + 3000
+        // Over its time: now. Never by itself: only when it is called.
+        std.sys.write_text("/data/$PULLED", "${t - 9000}\n")?
+        let late = rpcbin.Resting {}
+        publish_rest(p, line, mut late)
+        assert late.wake_at >= t && late.wake_at < t + 60
+        std.sys.write_text("/data/schedule", "0\n")?
+        let _ = ask(line, "a")
+        let _ = ask(line, "b")
+        let _ = next(line)
+        let busy = rpcbin.Resting {}
+        publish_rest(p, line, mut busy)
+        assert busy.busy == ["2 books are made"] && busy.wake_at == 0
+    }
+}
+
+test "a book that failed is not made again at each start" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory } { provide { publisher.problems.Notes.Live } {
+        publisher.problems.make_tables()?
+        publisher.problems.Notes.told(.Book, publisher.problems.Wrong { what: "r/a", text: "hdocs: no" })
+        publisher.problems.Notes.told(.Text, publisher.problems.Wrong { what: "r/b", text: "a wrong link" })
+        let line = std.sync.Mutex.new(Line.new())
+        defer { let _ = std.sync.Mutex.into_inner(move line) }
+        recall(line)?
+        assert failed_lately(line, "r/a") && !failed_lately(line, "r/b")
+    } }
+}
