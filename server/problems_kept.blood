@@ -1,0 +1,115 @@
+/// What went wrong, kept in a table beside the statistics: on this Hero only. The same thing again is one row, counted.
+namespace publisher.problems
+
+priv const TABLES: str = "
+CREATE TABLE IF NOT EXISTS trouble (
+    id     TEXT PRIMARY KEY,
+    kind   TEXT NOT NULL,
+    what   TEXT NOT NULL,
+    level  TEXT NOT NULL,
+    text   TEXT NOT NULL,
+    first  INTEGER NOT NULL,
+    last   INTEGER NOT NULL,
+    times  INTEGER NOT NULL,
+    solved INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS trouble_kind ON trouble (kind, solved);
+CREATE TABLE IF NOT EXISTS trouble_looked (one INTEGER PRIMARY KEY CHECK (one = 1), at INTEGER NOT NULL);
+"
+priv const TEXT_MOST: u64 = 8000
+priv const KEEP_SECS: i64 = 2_592_000
+priv const DAY_SECS: i64 = 86_400
+
+/// A thing that is wrong, as who finds it knows it. `what`: the id of a book as it is made, `<site>|<book>`, or a name.
+pub struct Wrong { pub what: str, pub text: str, pub level: ProblemLevel = .Error }
+
+@derive(sql.Row) pub struct Row { pub id: str, pub kind: str, pub what: str, pub level: str, pub text: str, pub first: i64, pub last: i64, pub times: i64, pub solved: i64 }
+
+/// Telling never fails: who tells has already something that went wrong.
+pub service Notes {
+    fn told(kind: ProblemKind, w: Wrong)
+    fn solved(kind: ProblemKind, what: str)
+    /// These are wrong of this kind, and nothing else is.
+    fn settle(kind: ProblemKind, all: Vec<Wrong>)
+    fn rows(solved: bool) -> Vec<Row> fails { rpcbin.Fault }
+    fn forget(id: str) -> i64 fails { rpcbin.Fault }
+    fn looked_at() -> i64 fails { rpcbin.Fault }
+    /// The end of a look at everything; what is long over goes.
+    fn looked()
+}
+
+pub layer Notes.Live: Notes needs { sql.Db, std.sys.Clock, std.sys.Stdio } {
+    fn told(kind: ProblemKind, w: Wrong) { write(kind, w, now(), true) catch { e => std.sys.Stdio.eprintln("a problem is not kept: $e") } }
+    fn solved(kind: ProblemKind, what: str) { over(id_of(kind, what), now()) catch { e => std.sys.Stdio.eprintln("a problem is not solved: $e") } }
+    fn settle(kind: ProblemKind, all: Vec<Wrong>) { all_of(kind, all, now()) catch { e => std.sys.Stdio.eprintln("the problems are not kept: $e") } }
+    fn rows(solved: bool) -> Vec<Row> fails { rpcbin.Fault } { all_rows(solved) catch { e => fail store.broken(e) } }
+    fn forget(id: str) -> i64 fails { rpcbin.Fault } { drop(id) catch { e => fail store.broken(e) } }
+    fn looked_at() -> i64 fails { rpcbin.Fault } { (sql"SELECT coalesce(max(at), 0) FROM trouble_looked".scalar<i64>() catch { e => fail store.broken(e) }) }
+    fn looked() { done(now()) catch { e => std.sys.Stdio.eprintln("the problems are not kept: $e") } }
+}
+
+pub fn make_tables() needs { sql.Db } fails { sql.Error } { sql.exec_script(TABLES)? }
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+pub fn word_of(kind: ProblemKind) -> str {
+    match kind { .Book => "book", .Text => "text", .Site => "site", .Brand => "brand", .Source => "source", .Repo => "repo", .Forge => "forge", .Foundry => "foundry", .Server => "server" }
+}
+
+priv fn id_of(kind: ProblemKind, what: str) -> str { std.enc.hex_str(std.hash.blake3(std.bytes.of_str("${word_of(kind)}\n$what")))[0..16].clone() }
+
+priv fn short(s: str) -> str {
+    let t = s.trim()
+    if t.len() <= TEXT_MOST { t } else { "${t[0..t.floor_char_boundary(TEXT_MOST)]}\n…" }
+}
+
+/// `again`: it happened once more. Else it is only still so, and not counted.
+priv fn write(kind: ProblemKind, w: Wrong, t: i64, again: bool) needs { sql.Db } fails { sql.Error } {
+    let more: i64 = if again { 1 } else { 0 }
+    let level = if w.level == .Error { "error" } else { "warning" }
+    let _ = sql"INSERT INTO trouble (id, kind, what, level, text, first, last, times) VALUES (${id_of(kind, w.what)}, ${word_of(kind)}, ${w.what}, $level, ${short(w.text)}, $t, $t, 1)
+        ON CONFLICT (id) DO UPDATE SET level = excluded.level, text = excluded.text, last = excluded.last,
+            first = CASE WHEN solved > 0 THEN excluded.first ELSE first END,
+            times = CASE WHEN solved > 0 THEN 1 ELSE times + $more END,
+            solved = 0".exec()?
+}
+
+priv fn over(id: str, t: i64) needs { sql.Db } fails { sql.Error } { let _ = sql"UPDATE trouble SET solved = $t WHERE id = $id AND solved = 0".exec()? }
+
+priv fn all_of(kind: ProblemKind, all: Vec<Wrong>, t: i64) needs { sql.Db } fails { sql.Error } {
+    let still: Vec<str> = []
+    for w in all { write(kind, w, t, false)?; still.push(id_of(kind, w.what)) }
+    for r in all_rows(false)? { if r.kind == word_of(kind) && !still.contains(r.id) { over(r.id, t)? } }
+}
+
+/// Errors before warnings, what is solved last, and the newest first.
+pub fn all_rows(solved: bool) -> Vec<Row> needs { sql.Db } fails { sql.Error } {
+    let most: i64 = if solved { 9_000_000_000_000 } else { 0 }
+    sql"SELECT id, kind, what, level, text, first, last, times, solved FROM trouble WHERE solved <= $most ORDER BY solved > 0, level, first DESC, what LIMIT 5000".query_as<Row>()?
+}
+
+pub fn drop(id: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    (if id.is_empty() { sql"DELETE FROM trouble WHERE solved > 0".exec()? } else { sql"DELETE FROM trouble WHERE id = $id".exec()? })
+}
+
+/// Of a call that failed nobody says later that it went well: a day without is solved.
+priv fn done(t: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE trouble SET solved = $t WHERE kind = 'server' AND solved = 0 AND last < ${t - DAY_SECS}".exec()?
+    let _ = sql"DELETE FROM trouble WHERE solved > 0 AND solved < ${t - KEEP_SECS}".exec()?
+    let _ = sql"INSERT INTO trouble_looked (one, at) VALUES (1, $t) ON CONFLICT (one) DO UPDATE SET at = excluded.at".exec()?
+}
+
+/// The first line that says something, without who says it.
+pub fn line_of(text: str) -> str {
+    let out = ""
+    for l in text.split("\n") {
+        let t = l.trim()
+        if t.starts_with("hdocs: ") { t = t[7..t.len()].clone() }
+        if t.starts_with("warning: ") { t = t[9..t.len()].clone() }
+        if t.is_empty() { continue }
+        if out.is_empty() { out = t.clone() } else { out = "$out $t" }
+        // `these are twice:` says nothing without what comes after it.
+        if !out.ends_with(":") { break }
+    }
+    publisher.views.cut(out, 300)
+}

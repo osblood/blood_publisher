@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 590" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>The tab Settings</title>
+<rect x="0" y="0" width="1180" height="590" rx="14" fill="#e4e4e7"/>
+<rect x="10.4" y="16.8" width="1159.2" height="569.2" rx="21.6" fill="#000000" opacity="0.035"/>
+<rect x="12" y="18" width="1156" height="566" rx="20" fill="#000000" opacity="0.035"/>
+<rect x="13.6" y="19.2" width="1152.8" height="562.8" rx="18.4" fill="#000000" opacity="0.035"/>
+<rect x="15.2" y="20.4" width="1149.6" height="559.6" rx="16.8" fill="#000000" opacity="0.035"/>
+<rect x="16.8" y="21.6" width="1146.4" height="556.4" rx="15.2" fill="#000000" opacity="0.035"/>
+<rect x="18.4" y="22.8" width="1143.2" height="553.2" rx="13.6" fill="#000000" opacity="0.035"/>
+<rect x="20" y="20" width="1140" height="550" rx="12" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<rect x="21" y="21" width="1138" height="37" rx="11" fill="#ffffff"/>
+<rect x="21" y="45" width="1138" height="13" rx="0" fill="#ffffff"/>
+<line x1="21" y1="58" x2="1159" y2="58" stroke="#e4e4e7" stroke-width="1"/>
+<circle cx="40" cy="40" r="5.5" fill="#ff5f57"/>
+<circle cx="58" cy="40" r="5.5" fill="#febc2e"/>
+<circle cx="76" cy="40" r="5.5" fill="#28c840"/>
+<g transform="translate(100 32) scale(0.625)" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <line x1="6" x2="6.01" y1="6" y2="6" /> <line x1="6" x2="6.01" y1="18" y2="18" /></g>
+<text x="122" y="44.5" font-size="12.5" fill="#71717a">This Hero</text>
+<text x="46" y="96" font-size="22" fill="#18181b" font-weight="700">Publisher</text>
+<text x="46" y="117" font-size="13" fill="#71717a">Pages with your books, for people outside</text>
+<rect x="1032.77" y="80" width="101.235" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<g transform="translate(1046.77 88.5) scale(0.625)" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /> <path d="M12 5v14" /></g>
+<text x="1066.77" y="100.6" font-size="13" fill="#18181b" font-weight="500">New site</text>
+<rect x="921.53" y="80" width="101.235" height="32" rx="16" fill="#c81e1e"/>
+<g transform="translate(935.53 88.5) scale(0.625)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></g>
+<text x="955.53" y="100.6" font-size="13" fill="#ffffff" font-weight="500">New link</text>
+<rect x="771.75" y="80" width="139.78" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<g transform="translate(785.75 88.5) scale(0.625)" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /></g>
+<text x="805.75" y="100.6" font-size="13" fill="#18181b" font-weight="500">Who read what</text>
+<rect x="586.135" y="80" width="175.615" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="600.135" y="100.6" font-size="13" fill="#18181b" font-weight="500">Check for new versions</text>
+<rect x="46" y="136" width="677.75" height="36" rx="18" fill="#e4e4e7" opacity="0.55"/>
+<text x="93.7812" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Overview</text>
+<text x="167.438" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Sites</text>
+<text x="248.281" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Secret links</text>
+<text x="335.781" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Brands</text>
+<text x="412.312" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Sources</text>
+<text x="494.469" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">All books</text>
+<text x="589.5" y="158.5" font-size="12.5" fill="#71717a" font-weight="500" text-anchor="middle">Problems (3)</text>
+<rect x="642.375" y="140" width="77.375" height="28" rx="14" fill="#ffffff"/>
+<text x="681.062" y="158.5" font-size="12.5" fill="#18181b" font-weight="500" text-anchor="middle">Settings</text>
+<rect x="46" y="190" width="1088" height="96" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="64" y="218" font-size="14.5" fill="#18181b" font-weight="600">Address</text>
+<text x="64" y="238" font-size="12.5" fill="#71717a">Where people reach this publisher. Links start with it.</text>
+<text x="64" y="266" font-size="13" fill="#18181b" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">https://publisher.example.com</text>
+<rect x="1043.21" y="217" width="72.785" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="1057.21" y="237.6" font-size="13" fill="#18181b" font-weight="500">Change</text>
+<rect x="46" y="298" width="1088" height="96" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="64" y="326" font-size="14.5" fill="#18181b" font-weight="600">New versions</text>
+<text x="64" y="346" font-size="12.5" fill="#71717a">The Forge and the sources are checked by themselves. A book that changed is made again.</text>
+<text x="64" y="374" font-size="13" fill="#18181b">Every 5 minutes. Last checked today 05:12: all was up to date.</text>
+<rect x="1057.64" y="325" width="58.355" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="1071.64" y="345.6" font-size="13" fill="#18181b" font-weight="500">Save</text>
+<rect x="46" y="406" width="1088" height="134" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="64" y="434" font-size="14.5" fill="#18181b" font-weight="600">Temp space</text>
+<text x="64" y="454" font-size="12.5" fill="#71717a">All pages and PDFs. They are made again when they are lost, and removed when nobody needs them.</text>
+<text x="64" y="482" font-size="13" fill="#18181b">1,351 files, 1,062 MB. 12 are not used any more.</text>
+<rect x="1005.9" y="433" width="110.095" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="1019.9" y="453.6" font-size="13" fill="#18181b" font-weight="500">Clean up now</text>
+<rect x="999.6" y="475" width="116.4" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="1013.6" y="495.6" font-size="13" fill="#18181b" font-weight="500">Make all again</text>
+</svg>

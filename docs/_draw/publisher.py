@@ -8,7 +8,8 @@ from kit import *
 kit.OUT = os.path.join(HERE, '../blood_publisher_specs/svg')
 
 # ── the screens ──
-TABS = ['Sites', 'Secret links', 'Brands', 'Sources', 'All books']
+TABS = ['Overview', 'Sites', 'Secret links', 'Brands', 'Sources', 'All books', 'Problems (3)', 'Settings']
+TAB_END = 46 + sum(wide(t, 12.5, 500) + 30 for t in TABS) + 24
 def app(p, title, sub, buttons, tab=None):
     """The app in its window. Gives where the content begins: x, y, width."""
     p.box(0, 0, p.w, p.h, 'desk', 14); p.shadow(20, 20, p.w - 40, p.h - 40, 12, 6); p.box(20, 20, p.w - 40, p.h - 40, 'bg', 12, 'line')
@@ -58,10 +59,44 @@ def s_sites():
     table(p, x, y, w, [('Site', 300, 0), ('Address', 250, 0), ('Books', 90, 1), ('Readers', 170, 0), ('Brand', 150, 0), ('State', 90, 0)], [
         ('Blood OS Manuals', ('mono', '/osblood/'), '44', 'Everybody', '', ('On', 'green')), ('Ledger & Router', ('mono', '/ledger/'), '13', 'Everybody', '', ('On', 'green')), ('Your Own Cloud', ('mono', '/cloud/'), '6', 'With a login', '', ('On', 'green')),
         ('Partner X', ('mono', '/partner-x/'), '6', 'With a login', 'partner_x', ('On', 'green')), ('Lhumina', ('mono', '/lhumina/'), '3', 'Everybody', '', ('On', 'green')), ('Spring offer', ('mono', '/spring/'), '2', 'With a login', '', ('Off', 'mute'))])
-    p.text(x, 512, 'Every 5 minutes the repositories are checked, and books that changed are made again.', 12.5, 'mute'); note_row(p, ((1, 474, 154), (2, 574, 96), (3, 30, 352))); p.save('screen_sites')
+    p.text(x, 512, 'Every 5 minutes the repositories are checked, and books that changed are made again.', 12.5, 'mute'); note_row(p, ((1, TAB_END, 154), (2, 574, 96), (3, 30, 352))); p.save('screen_sites')
+
+HEAD = [('Check for new versions', 'line', None), ('Who read what', 'line', 'chart-column'), ('New link', 'main', 'link'), ('New site', 'line', 'plus')]
+WRONG = (('Book not made', 'red', 'Price list 2027', 'names that are used twice: image offer.png'), ('Link or picture', 'amber', 'SuperStack', 'picture that is not there: img/rack.png'), ('Source', 'red', '@scans', '/data/scans is not there'))
+def s_overview():
+    p = Pic(1180, 600, 'The tab Overview, where the app opens'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', HEAD, 'Overview'); q = (w - 36) / 4
+    for i, (a, b, c, k) in enumerate((('Problems', '2', '1 warning', 'red'), ('Being made', '1', 'books in the line', 'ink'), ('Sites', '6', '3 for everybody', 'ink'), ('Read in 7 days', '134', '10 readers, 3 h 47 min', 'ink'))):
+        X = x + i * (q + 12); p.box(X, y, q, 84, 'card', 12, 'line'); p.text(X + 16, y + 24, a, 12.5, 'mute'); p.text(X + 16, y + 51, b, 23, k, 700); p.text(X + 16, y + 71, c, 12, 'mute')
+    y += 98; p.box(x, y, w, 166, 'card', 12, 'line'); p.text(x + 18, y + 28, 'What needs you', 14.5, 'ink', 600)
+    for i, (k, c, t, l) in enumerate(WRONG):
+        Y = y + 42 + i * 40; p.chip(x + 18, Y + 6, k, c if c == 'amber' else 'red', 'amber_t' if c == 'amber' else 'soft'); p.text(x + 150, Y + 15, t, 13.5, 'ink', 500); p.text(x + 150, Y + 31, l, 12, 'mute'); p.button(x + w - 76, Y + 5, 'Look', 'soft', h=27)
+    y += 180; p.box(x, y, w, 62, 'card', 12, 'line'); p.text(x + 18, y + 26, 'Links that end soon', 14.5, 'ink', 600); p.text(x + 18, y + 47, 'Kim, Example Bank', 13, 'ink'); p.text(x + w - 92, y + 36, 'Until 10 January 2027', 12, 'mute', at='end'); p.button(x + w - 78, y + 18, 'Open', 'soft', h=27)
+    p.text(x, y + 84, 'Last checked for new versions: today 05:12. Again every 5 minutes.', 12.5, 'mute'); note_row(p, ((1, 30, 232), (2, 30, 330), (3, 30, 508))); p.save('screen_overview')
+
+def s_problems():
+    p = Pic(1180, 470, 'The tab Problems'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', HEAD, 'Problems (3)')
+    p.text(x, y + 20, 'Sites, brands and sources are looked at every minute. What is right again goes by itself.', 12.5, 'mute'); p.button(x + w - 90, y, 'Look now', 'line', None, 32, 90); p.switch(x + w - 290, y + 5, False); p.text(x + w - 244, y + 20, 'Also what is solved', 13)
+    table(p, x, y + 46, w, [('Problem', 440, 0), ('Kind', 160, 0), ('On', 190, 0), ('Since', 160, 0), ('State', 110, 0)], [(t, k, o, s, ('Error', 'amber') if c == 'red' else ('Warning', 'mute')) for (k, c, t, l), o, s in zip(WRONG, ('spring', 'cloud, partner-x', ''), ('Today 05:10', 'Yesterday 16:42', '30 Dec 2026'))], 40)
+    note_row(p, ((1, x + w - 306, 205), (2, 30, 324))); p.save('screen_problems')
+
+def s_problem():
+    p = Pic(1180, 546, 'One problem: what was said, since when, and what to do'); x, y, w = app(p, 'Price list 2027', 'sales/prod_info/price_list', [('All problems', 'line', 'arrow-left'), ('Make it again', 'main', None)])
+    p.box(x, y, w, 46, 'amber_t', 10); p.text(x + 18, y + 28, 'This book cannot be made. Readers keep the last page that was good.', 13.5, 'ink', 500); y += 60
+    p.box(x, y, w, 124, 'card', 12, 'line'); p.text(x + 18, y + 28, 'What was said', 14.5, 'ink', 600); code(p, x + 18, y + 42, w - 36, ['hdocs: names that are used twice:', 'image offer.png: 02_prices.md, 05_offer.md']); y += 138
+    p.box(x, y, w, 118, 'card', 12, 'line'); p.text(x + 18, y + 28, 'About it', 14.5, 'ink', 600)
+    for i, (a, b) in enumerate((('Since', 'Today 05:10'), ('How often', '4'), ('On the sites', 'spring'))): p.text(x + 18, y + 52 + i * 22, a, 13, 'mute'); p.text(x + 170, y + 52 + i * 22, b, 13)
+    y += 130; q = x + p.button(x, y, 'Open the site spring', 'line') + 10; p.button(q, y, 'Take it off the list', 'line'); note_row(p, ((1, 1150, 96), (2, 30, 262))); p.save('screen_problem')
+
+def s_settings():
+    p = Pic(1180, 590, 'The tab Settings'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', HEAD, 'Settings')
+    for h, t, d, a, b in ((96, 'Address', 'Where people reach this publisher. Links start with it.', 'https://publisher.example.com', (('Change', 27),)), (96, 'New versions', 'The Forge and the sources are checked by themselves. A book that changed is made again.', 'Every 5 minutes. Last checked today 05:12: all was up to date.', (('Save', 27),)), (134, 'Temp space', 'All pages and PDFs. They are made again when they are lost, and removed when nobody needs them.', '1,351 files, 1,062 MB. 12 are not used any more.', (('Clean up now', 27), ('Make all again', 69)))):
+        p.box(x, y, w, h, 'card', 12, 'line'); p.text(x + 18, y + 28, t, 14.5, 'ink', 600); p.text(x + 18, y + 48, d, 12.5, 'mute'); p.text(x + 18, y + 76, a, 13, 'ink', mono=t == 'Address')
+        for n, dy in b: q = wide(n, 13, 500) + 28; p.button(x + w - 18 - q, y + dy, n, 'line', None, 32, q)
+        y += h + 12
+    p.save('screen_settings')
 
 def s_site():
-    p = Pic(1180, 760, 'One site: its page, its brand, its books and its readers'); x, y, w = app(p, 'Partner X', '/partner-x/', [('All sites', 'line', 'arrow-left'), ('Who read it', 'line', 'chart-column'), ('Save', 'main', None)])
+    p = Pic(1180, 872, 'One site: its page, its brand, its books, its files and its readers'); x, y, w = app(p, 'Partner X', '/partner-x/', [('All sites', 'line', 'arrow-left'), ('Open the site', 'line', 'globe'), ('Who read it', 'line', 'chart-column'), ('Save', 'main', None)])
     p.box(x, y, w, 312, 'card', 12, 'line'); i = x + 20; iw = w - 40; p.text(i, y + 30, 'The page', 15, 'ink', 600)
     field(p, i, y + 42, iw / 2 - 10, 'Title', 'Your Own Cloud'); field(p, i + iw / 2 + 10, y + 42, iw / 2 - 10, 'Address', 'partner-x', mono=True)
     p.switch(i, y + 116, True); p.text(i + 46, y + 131, 'On: readers can open it', 13); p.switch(i + iw / 2 + 10, y + 116, False); p.text(i + iw / 2 + 56, y + 131, 'Everybody may read, without a login', 13)
@@ -70,8 +105,10 @@ def s_site():
     for k, (t, d) in enumerate((('What We Offer, and Why', 'sales/prod_info/what_we_offer  →  what-we-offer/'), ('SuperStack', 'sales/prod_info/superstack  →  superstack/'))):
         p.text(i, yy + 56 + k * 44, t, 13.5, 'ink', 500); p.text(i, yy + 73 + k * 44, d, 11.5, 'mute', mono=True); p.chip(x + w - 320, yy + 52 + k * 44, 'Page and PDF'); q = x + w - 218
         for b in ('Up', 'Change', 'Remove'): q += p.button(q, yy + 48 + k * 44, b, 'soft', h=27) + 6
-    yy += 160; p.box(x, yy, w, 84, 'card', 12, 'line'); p.text(i, yy + 28, 'Readers', 15, 'ink', 600); p.text(i, yy + 48, 'Who may read when the site is not for everybody.', 12.5, 'mute'); p.chip(i, yy + 56, 'partner_team', 'ink', 'soft', 'user'); p.button(x + w - 130, yy + 27, 'Set login', 'line')
-    note_row(p, ((1, 30, 306), (2, 30, 500), (3, 30, 660))); p.save('screen_site')
+    yy += 160; p.box(x, yy, w, 100, 'card', 12, 'line'); p.text(i, yy + 28, 'Files', 15, 'ink', 600)
+    for k, (t, s, m, d) in enumerate((('What We Offer, and Why', '1.2 MB', '3.0 MB', 'Today 05:12'), ('SuperStack', '1.4 MB', '3.1 MB', 'Today 05:12'))): Y = yy + 57 + k * 28; p.text(i, Y, t, 13.5, 'ink', 500); p.text(i + 400, Y, 'Page ' + s, 12.5, 'mute'); p.text(i + 510, Y, 'PDF ' + m, 12.5, 'mute'); p.text(i + 620, Y, d, 12.5, 'mute'); p.chip(i + 740, Y - 14, 'Ready', 'green', 'green_t'); p.button(x + w - 150, Y - 17, 'Page', 'soft', h=25); p.button(x + w - 74, Y - 17, 'PDF', 'soft', h=25)
+    yy += 112; p.box(x, yy, w, 84, 'card', 12, 'line'); p.text(i, yy + 28, 'Readers', 15, 'ink', 600); p.text(i, yy + 48, 'Who may read when the site is not for everybody.', 12.5, 'mute'); p.chip(i, yy + 56, 'partner_team', 'ink', 'soft', 'user'); p.button(x + w - 130, yy + 27, 'Set login', 'line')
+    note_row(p, ((1, 30, 306), (2, 30, 500), (3, 30, 660), (4, 30, 772))); p.save('screen_site')
 
 def s_brands():
     p = Pic(1180, 420, 'The tab Brands'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', [('Who read what', 'line', 'chart-column'), ('New link', 'main', 'link'), ('New site', 'line', 'plus')], 'Brands')
@@ -79,18 +116,19 @@ def s_brands():
     table(p, x, y + 46, w, [('Brand', 220, 0), ('Title', 260, 0), ('Used by', 300, 0), ('Files', 100, 1), ('State', 140, 0)], [(('mono', 'partner_x'), 'Partner X', 'partner-x', '7', ('Good', 'green')), (('mono', 'ourworld_dark'), 'OurWorld', 'evening, press', '6', ('Good', 'green')), (('mono', 'city_y'), 'City Y', 'No site', '5', ('Look at it', 'amber'))]); p.save('screen_brands')
 
 def s_brand():
-    p = Pic(1180, 824, 'One brand: its files, its rules, and a place to try them'); x, y, w = app(p, 'Partner X', 'Used by partner-x', [('All brands', 'line', 'arrow-left'), ('Add a file', 'line', 'plus')])
+    p = Pic(1180, 960, 'One brand: how it looks, its files, its rules, and a place to try them'); x, y, w = app(p, 'Partner X', 'Used by partner-x', [('All brands', 'line', 'arrow-left'), ('Add a file', 'line', 'plus')])
+    p.box(x, y, w, 124, 'card', 12, 'line'); p.text(x + 18, y + 27, 'How it looks', 14.5, 'ink', 600); p.box(x + 18, y + 38, 140, 72, '#16324f', 8); p.text(x + 88, y + 79, 'Picture', 12, '#d3e0ef', at='middle'); p.box(x + 178, y + 40, 26, 26, '#0f766e', 6); p.text(x + 214, y + 59, 'Partner X', 17, 'ink', 700); p.button(x + 178, y + 78, 'Picture behind the page', 'line', 'upload', 30); p.button(x + 384, y + 78, 'Logo', 'line', 'upload', 30); y += 136
     e = table(p, x, y, w, [('File', 360, 0), ('What it does', 520, 0), ('Size', 190, 1)], [(('mono', f), d, s) for f, d, s in (('brand.toml', 'Title, words, and what is left out', '612 B'), ('site.css', 'Colours and sizes of the page', '2 KB'), ('book.css', 'Colours of every book', '309 B'), ('logo.svg', 'Logo above the title', '3 KB'), ('background.jpg', 'Picture behind the page', '177 KB'), ('pages/superstack/images/cover.svg', 'In place of a file of a book', '8 KB'))], 31, on=0)
     y = e + 14; p.box(x, y, w, 284, 'card', 12, 'line'); p.text(x + 18, y + 28, 'brand.toml', 14.5, 'ink', 600)
     code(p, x + 18, y + 40, w - 36, ['title = "Partner X"', 'line  = "Your own cloud, in your own building"', '', '[[replace]]                       # words', 'find = "OurWorld Venture"', 'with = "Partner X"', '', '[[leave_out]]                     # a part with its heading', 'heading = "Sold Through*"']); p.button(x + w - 92, y + 246, 'Save', 'main', h=28)
     y += 298; p.box(x, y, w, 104, 'card', 12, 'line'); p.text(x + 18, y + 27, 'Try the words', 14.5, 'ink', 600); p.box(x + 18, y + 40, w / 2 - 70, 46, 'soft', 8, 'line'); p.text(x + 32, y + 68, 'OurWorld Venture builds your cloud.', 13); p.icon('arrow-right', x + w / 2 - 36, y + 55, 17); p.text(x + w / 2, y + 68, 'Partner X builds your cloud.', 14, 'ink', 600); p.button(x + w - 74, y + 48, 'Try', 'line')
-    note_row(p, ((1, 30, 172), (2, 30, 450), (3, 30, 712))); p.save('screen_brand')
+    note_row(p, ((1, 30, 200), (2, 30, 308), (3, 30, 586), (4, 30, 848))); p.save('screen_brand')
 
 def s_sources():
-    p = Pic(1180, 500, 'The tab Sources'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', [('Who read what', 'line', 'chart-column'), ('New link', 'main', 'link'), ('New site', 'line', 'plus')], 'Sources')
+    p = Pic(1180, 410, 'The tab Sources'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', [('Who read what', 'line', 'chart-column'), ('New link', 'main', 'link'), ('New site', 'line', 'plus')], 'Sources')
     p.text(x, y + 20, 'Books of the repositories in the code folder are always there. Here stand the other places.', 13, 'mute'); p.button(x + w - 126, y, 'New source', 'line', 'plus', 32); p.button(x + w - 284, y, 'Take what is new', 'line', None, 32, 148)
     table(p, x, y + 46, w, [('Source', 200, 0), ('Kind', 110, 0), ('Where', 440, 0), ('Books', 90, 1), ('State', 240, 0)], [(('mono', '@partner_books'), 'Git', ('mono', 'https://git.example.com/books.git'), '4', ('Good', 'green')), (('mono', '@notes'), 'Foundry', ('mono', 'company_notes'), '2', ('Good', 'green')), (('mono', '@scans'), 'Folder', ('mono', '/data/scans'), '0', ('/data/scans is not there', 'amber'))])
-    p.box(x, 400, w, 66, 'card', 12, 'line'); p.text(x + 18, 428, 'Temp space: 1,351 files, 1,062 MB', 13.5, 'ink', 500); p.text(x + 18, 448, '12 are not used any more. They go by themselves within the hour.', 12.5, 'mute'); p.button(x + w - 138, 418, 'Clean up now', 'soft'); p.save('screen_sources')
+    p.save('screen_sources')
 
 def s_links():
     p = Pic(1180, 560, 'The tab Secret links, with a new link'); x, y, w = app(p, 'Publisher', 'Pages with your books, for people outside', [('Who read what', 'line', 'chart-column'), ('New link', 'main', 'link'), ('New site', 'line', 'plus')], 'Secret links')

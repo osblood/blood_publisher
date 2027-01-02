@@ -37,6 +37,13 @@ pub fn follow(p: publisher.catalog.Places) -> u64 needs { foundry_rows.Shelf, st
 
 priv fn need_path(path: str) fails { rpcbin.Fault } { if !publisher.sites.is_inside(path) || path.starts_with(".") || path.contains("/.") { fail store.refused("path: `$path` is not a file inside the brand") } }
 
+/// The mistakes of each brand that has some.
+pub fn all_faults(p: publisher.catalog.Places) -> Vec<(str, Vec<str>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Vec<str>)> = []
+    for n in all_in(p) { let bad = rules_of(p, n).faults.clone(); if bad.len() > 0 { out.push((n.clone(), bad)) } }
+    out
+}
+
 pub layer BrandsApi.Live(p: publisher.catalog.Places): BrandsApi needs { sql.Db, store.Place, std.sys.Fs, foundry_rows.Shelf } {
     fn brand_list() -> std.Vec<Brand> fails { rpcbin.Fault } {
         let out: Vec<Brand> = []

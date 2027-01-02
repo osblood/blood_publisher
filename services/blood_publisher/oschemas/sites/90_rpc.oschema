@@ -6,5 +6,6 @@ service SitesApi {
   site_login_delete(login: SiteLogin)  -> bool error: SiteNotFound
   site_login_list(site_name: str)      -> [str] error: SiteNotFound  @readonly  # users
   site_check(site_name: str)           -> [SiteMissing] error: SiteNotFound  @readonly  # what a visitor would miss
+  site_pages(site_name: str)           -> [SitePage] error: SiteNotFound @readonly  # its books, with what is there of each
   site_publish(site_name: str)         -> u32 error: SiteNotFound             # makes its books in the forms it shows; ASYNC→site_check; how many queued
 }

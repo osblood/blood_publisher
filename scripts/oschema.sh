@@ -6,6 +6,6 @@
 set -euo pipefail
 tool=${OSCHEMA_REPO:-$HOME/hero/code/blood_oschema}/target/bin/oschema
 [ "$1" != meta ] || exec "$tool" "$@"
-"$tool" "$1" "$2" "$3" "$4" "$5" books publish sites links readers sources brands vfs
+"$tool" "$1" "$2" "$3" "$4" "$5" books publish sites links readers sources brands vfs problems
 [ "$1" != gen ] || scripts/assets.sh
 diff -r lib/webrpc/oschemas/http "$2/http" >&2 || { echo "$2/http is not the one of webrpc: copy it" >&2; exit 1; }

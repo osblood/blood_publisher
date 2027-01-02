@@ -76,7 +76,8 @@ It shows books, and no more. For a shop, a blog with comments, or pages that peo
 | use books from git, Foundry or a folder | [Sources](03_guides/05_sources.md) |
 | keep the settings safe, or run two publishers | [Settings in Foundry](03_guides/06_settings_in_foundry.md) |
 | see a site as files | [Drives](03_guides/07_drives.md) |
-| know where pages are kept, and when they go | [The temp space](03_guides/08_the_temp_space.md) |
+| find out why a book is not there | [When something is wrong](03_guides/08_problems.md) |
+| know where pages are kept, and when they go | [The temp space](03_guides/09_the_temp_space.md) |
 | send a secret link, or see what was read | [Secret links and analytics](03_guides/03_secret_links_and_analytics.md) |
 | put it on a web address, or look up a command | [CLI and operations](05_cli_and_operations.md) |
 | know how it is made | [Architecture](04_architecture.md) |

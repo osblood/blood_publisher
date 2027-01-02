@@ -1,0 +1,128 @@
+/// The domain `problems`, and the look at all that can be wrong without anything that fails.
+namespace publisher.problems
+
+/// What a site, a brand and a source have wrong now. And what is no longer shown to anybody is no problem any more.
+pub fn look(p: publisher.catalog.Places) needs { std.sys.Fs, sql.Db, store.Place, Notes } fails { rpcbin.Fault } {
+    let bad: Vec<Wrong> = []
+    for s in store.all<publisher.sites.Site>()? {
+        if !s.enabled { continue }
+        let said: Map<str, str> = Map.new()
+        let order: Vec<str> = []
+        for (book, what) in publisher.sites.lacks(p, s) {
+            // What is not made yet is being made, or the book itself has a problem.
+            if what.ends_with(" not made") { continue }
+            if said.get_cloned(book) is .Some(x) { let _ = said.insert(book.clone(), "$x\n$what") } else { let _ = said.insert(book.clone(), what.clone()); order.push(book.clone()) }
+        }
+        for book in order {
+            let text = said.get_cloned(book) ?? ""
+            bad.push(Wrong { what: "${s.name}|$book", level: if text.contains("no such book") || text.contains("no such brand") { .Error } else { .Warning }, text })
+        }
+    }
+    Notes.settle(.Site, bad)
+    Notes.settle(.Brand, [Wrong { what: name.clone(), text: std.text.join(faults, "\n"), level: .Warning } for (name, faults) in publisher.brands.all_faults(p)])
+    Notes.settle(.Source, [Wrong { what: name.clone(), text: why.clone() } for (name, why) in publisher.sources.troubles(p)?])
+    let used = [w.id.clone() for w in publisher.temp.wanted()?]
+    for r in Notes.rows(false)? {
+        if r.kind == "book" && !used.contains(r.what) { Notes.solved(.Book, r.what) }
+        if r.kind == "text" && !used.contains(r.what) { Notes.solved(.Text, r.what) }
+    }
+    Notes.looked()
+}
+
+priv fn kind_of(word: str) -> ProblemKind {
+    match word { "book" => .Book, "text" => .Text, "site" => .Site, "brand" => .Brand, "source" => .Source, "repo" => .Repo, "forge" => .Forge, "foundry" => .Foundry, _ => .Server }
+}
+
+priv fn title_of(p: publisher.catalog.Places, book: str) -> str needs { std.sys.Fs } { if publisher.catalog.about(p, book) is .Some(a) { a.title.clone() } else { book.clone() } }
+
+priv fn shown(p: publisher.catalog.Places, sites: Vec<publisher.sites.Site>, r: Row) -> Problem needs { std.sys.Fs } {
+    let kind = kind_of(r.kind)
+    let (left, right) = publisher.catalog.both_of(r.what)
+    let book: Option<str> = match kind { .Book | .Text => .Some(left.clone()), .Site => if right.is_empty() { .None } else { .Some(right.clone()) }, _ => .None }
+    let on: Vec<str> = []
+    if book is .Some(b) { for s in sites { if s.sections.any({ x => x.books.any({ y => y.book == b }) }) { on.push(s.name.clone()) } } }
+    Problem {
+        id: r.id.clone(), kind, level: if r.level == "error" { .Error } else { .Warning },
+        name: match kind {
+            .Book | .Text => title_of(p, left),
+            .Site => if book is .Some(b) { title_of(p, b) } else { "/$left/" },
+            .Source => "@${r.what}", .Forge => "The Forge", .Foundry => "Foundry", _ => r.what.clone(),
+        },
+        line: line_of(r.text), text: r.text.clone(), book,
+        site: if kind == .Site { .Some(left.clone()) } else { .None },
+        brand: if kind == .Brand { .Some(left.clone()) } else if kind == .Book && right.starts_with("#") { .Some(right[1..right.len()].clone()) } else { .None },
+        sites: on,
+        first_at: rpcbin.Time { secs: r.first }, last_at: rpcbin.Time { secs: r.last }, times: r.times.to_u32(),
+        solved_at: if r.solved > 0 { .Some(rpcbin.Time { secs: r.solved }) } else { .None },
+    }
+}
+
+priv fn rows(solved: bool) -> Vec<Row> needs { Notes } fails { rpcbin.Fault } {
+    let all = Notes.rows(solved)?
+    // A book that is made in more looks has the same wrong links in each.
+    let plain = ["${r.what}\n${r.text}" for r in all if r.kind == "text" && !r.what.contains("|")]
+    let out: Vec<Row> = []
+    for r in all {
+        let (book, look) = publisher.catalog.both_of(r.what)
+        if r.kind == "text" && !look.is_empty() {
+            let same = "$book\n${r.text}"
+            if plain.contains(same) { continue }
+            plain.push(same)
+        }
+        out.push(r.clone())
+    }
+    out
+}
+
+priv fn need(id: str) -> Row needs { Notes } fails { rpcbin.Fault } {
+    for r in Notes.rows(true)? { if r.id == id { return r.clone() } }
+    fail rpcbin.declared(0, "there is no problem `$id`", .None)
+}
+
+priv fn counts() -> ProblemCounts needs { Notes } fails { rpcbin.Fault } {
+    let out = ProblemCounts { errors: 0, warnings: 0, solved: 0 }
+    for r in rows(true)? { if r.solved > 0 { out.solved += 1 } else if r.level == "error" { out.errors += 1 } else { out.warnings += 1 } }
+    let t = Notes.looked_at()?
+    if t > 0 { out.looked_at = .Some(rpcbin.Time { secs: t }) }
+    out
+}
+
+pub layer ProblemsApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): ProblemsApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, foundry_rows.Shelf, Notes } {
+    fn problem_list(filter: ProblemFilter) -> std.Vec<Problem> fails { rpcbin.Fault } {
+        let sites = store.all<publisher.sites.Site>()?
+        let most = if filter.limit > 1000 { 1000u64 } else { filter.limit.to_u64() }
+        let low = std.text.ascii_lower_str(filter.text ?? "")
+        let out: Vec<Problem> = []
+        for r in rows(filter.solved)? {
+            if out.len() >= most { break }
+            let x = shown(p, sites, r)
+            if filter.kind is .Some(k) && x.kind != k { continue }
+            if filter.level is .Some(l) && x.level != l { continue }
+            if filter.book is .Some(b) && !b.is_empty() && x.book != .Some(b.clone()) { continue }
+            if filter.site is .Some(s) && !s.is_empty() && x.site != .Some(s.clone()) && !(x.kind != .Site && x.sites.contains(s)) { continue }
+            if !low.is_empty() && !std.text.ascii_lower_str("${x.name}\n${r.what}\n${x.text}").contains(low) { continue }
+            out.push(x)
+        }
+        out
+    }
+
+    fn problem_get(id: str) -> Problem fails { rpcbin.Fault } { shown(p, store.all<publisher.sites.Site>()?, need(id)?) }
+
+    fn problem_counts() -> ProblemCounts fails { rpcbin.Fault } { counts()? }
+
+    fn problem_retry(id: str) -> bool fails { rpcbin.Fault } {
+        let r = need(id)?
+        let again = match kind_of(r.kind) {
+            .Book | .Text => { let _ = publisher.publish.ask(line, r.what); true },
+            .Source => { for s in store.all<publisher.sources.Source>()? { if s.name == r.what && s.enabled { publisher.sources.bring(p, s) } }; true },
+            .Repo | .Forge => { let _ = publisher.publish.pull(p, line); true },
+            _ => false,
+        }
+        look(p)?
+        again
+    }
+
+    fn problem_look() -> ProblemCounts fails { rpcbin.Fault } { look(p)?; counts()? }
+
+    fn problem_forget(id: str) -> u32 fails { rpcbin.Fault } { Notes.forget(id)?.to_u32() }
+}

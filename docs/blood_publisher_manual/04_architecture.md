@@ -12,6 +12,7 @@ Blood Publisher is a single native Blood binary (`hpub`) combining a multi-domai
 | `links` | Secret links, and who read what | Links |
 | `brands` | Brands and their files | `brands/<name>/` |
 | `sources` | Where books come from | Sources |
+| `problems` | What went wrong, and trying it again | |
 | `readers` | The rows of logins. Only the service uses it | Hashes of passwords |
 | `vfs` | Each site as a drive | |
 | `http` | The web pages, for a proxy | |
@@ -40,7 +41,7 @@ When `hpub --server` starts, it starts these background tasks alongside the RPC 
 |---|---|
 | **Publish workers** (`3×`, `publisher.publish.work`) | Dequeue books from the deduplicated build queue, invoke `hdocs` (10-minute timeout) in isolated `work/<worker>/` folders, pre-compress `.html.gz`, generate reader-scripted copies, and emit SSE reload events (`news` and `site_news`). |
 | **Schedule ticker** (`1×`, `publisher.publish.keep_time`) | Checks `schedule` minutes (default `5`); takes what is new of all sources, then runs `repo_pull` + `publish_refresh`. |
-| **Tender** (`1×`, `publisher.publish.tend`) | Every 5 seconds: follows the brands in Foundry, and makes what is needed and not there. Every hour: removes what nobody needs. |
+| **Tender** (`1×`, `publisher.publish.tend`) | Every 5 seconds: follows the brands in Foundry, and makes what is needed and not there. Every minute: looks for problems of sites, brands and sources. Every hour: removes what nobody needs. |
 | **Foundry sync** (`1×`, `foundry_rows.keep`) | Writes changed rows to the repository `publisher` after 1 second, and takes what changed there. |
 | **Reader & retention tender** (`1×`, `publisher.measure.tend`) | On startup, ensures every published book has a reader copy matching the current Blake3 hash of the analytics/`Copy` scripts; then purges view records older than 13 months every hour. |
 | **Store flusher** (`1×`, `store.keep_on_disk`) | Writes the fast copy of the settings to `blood_publisher.sqlite` (opened with 4 SQLite reader connections). |
@@ -73,11 +74,11 @@ When `hpub --server` starts, it starts these background tasks alongside the RPC 
 ```text
 ~/hero/var/blood_publisher/
 ├── blood_publisher.sqlite   # a fast copy of the rows that are in Foundry
-├── stats.sqlite             # who read what
+├── stats.sqlite             # who read what, and the problems
 ├── address                  # the web address of this publisher
 ├── schedule                 # how often to look for new versions, in minutes
 ├── repos_seen               # how far it looked on the Forge
 └── temp/                    # all that is made or copied. May be deleted
 ```
 
-See [The temp space](03_guides/08_the_temp_space.md) for what is in `temp`.
+See [The temp space](03_guides/09_the_temp_space.md) for what is in `temp`.

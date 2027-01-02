@@ -5,6 +5,7 @@ use blood_publisher.sites
 use blood_publisher.books
 use blood_publisher.publish
 use blood_publisher.brands
+use blood_publisher.links
 
 # The address of the site as it is stored; `f_name` is the one in the form.
 state name: string = "" route
@@ -43,9 +44,17 @@ let there = size(mine) > 0
 let ready = name != "" and filled == name
 query gaps = blood_publisher.sites.site_check(site_name=name)
     when there
+query pages = blood_publisher.sites.site_pages(site_name=name)
+    when there
+    refresh every 5s
+query address = blood_publisher.links.address_get()
 query brands = blood_publisher.brands.brand_list()
 query users = blood_publisher.sites.site_login_list(site_name=name)
     when there
+
+let base = address.?value.orValue("")
+fn big(n: int) -> string = n == 0 ? "" : (n < 1000000 ? string(n / 1000) + " KB" : string(n / 1000000) + "." + string((n % 1000000) / 100000) + " MB")
+fn state_word(s: string) -> string = s == "ready" ? "Ready" : (s == "waiting" ? "Waits" : (s == "making" ? "Being made" : (s == "missing" ? "Book is gone" : "Not made")))
 
 let known = books.?value.orValue([])
 let paths = rows.map(r, r.path)
@@ -74,7 +83,7 @@ action save = call blood_publisher.sites.site_set(data={sid=mine.map(s, s.?sid.o
 action remove = call blood_publisher.sites.site_delete(sid=mine.map(s, s.?sid.orValue("0000")).first().orValue("0000"))
     on ok
         toast success "The site is gone"
-        go main
+        go main(tab="sites")
     on err: toast danger ("Could not delete the site: " + err.message)
 
 action add_login = call blood_publisher.sites.site_login_set(login={site_name=name, user=user.trim(), password=password})
@@ -105,7 +114,9 @@ every 1s
 Column gap=4 padding=5
     PageHead (title == "" ? "Site" : title) sub=("/" + name + "/")
         Button "All sites" icon="arrow-left"
-            on click: go main
+            on click: go main(tab="sites")
+        Button "Open the site" icon="external-link" disabled=(base == "" or not enabled or not there)
+            on click: browse (base + "/" + name + "/")
         Button "Who read it" icon="bar-chart"
             on click: go readers(link="", site=name)
         Button (save.running ? "Saving…" : "Save") tone=primary disabled=(not ready or not there or sites.loading or not dirty or save.running or f_name.trim() == "" or title.trim() == "")
@@ -199,6 +210,32 @@ Column gap=4 padding=5
                     set sections = sections + [new_section.trim()]
                     set new_section = ""
                     set dirty = true
+        SettingsGroup "Files" description="What is there now of each book. Opening one asks for a login when the site is not for everybody."
+            LoadError of=pages title="Could not read the files" method="blood_publisher.sites.site_pages" retry=true
+                on retry: reload pages
+            Table pages.?value.orValue([]) as f key=f.path placeholder="Find a book" loading=pages.loading
+                Col "Book" by=f.title
+                    Column
+                        Text f.title weight=medium
+                        Text f.path tone=mut size=12 mono=true
+                Col "Page" by=int(f.html) align=right width="90px"
+                    Text big(int(f.html)) size=12
+                Col "PDF" by=int(f.pdf) align=right width="90px"
+                    Text big(int(f.pdf)) size=12
+                Col "Made" by=int(f.?made_at.orValue(0)) width="130px"
+                    Text (int(f.?made_at.orValue(0)) == 0 ? "" : string(timestamp(int(f.?made_at.orValue(0)))).substring(0, 16).replace("T", " ")) size=12
+                Col "State" by=f.state filter=true width="110px"
+                    Pill state_word(f.state) tone=(f.state == "ready" ? "success" : (f.state == "failed" or f.state == "missing" ? "danger" : "neutral"))
+                Col "" width="150px" sort=false
+                    Row gap=1
+                        if int(f.html) > 0
+                            Button "Page" size=sm disabled=(base == "")
+                                on click: browse (base + f.path)
+                        if int(f.pdf) > 0
+                            Button "PDF" size=sm disabled=(base == "")
+                                on click: browse (base + f.pdf_path)
+                empty
+                    Text "No books on this site yet" tone=mut
         SettingsGroup "Readers" description="Who may read when the site is not for everybody. A password cannot be looked up later, only set again."
             for u in users.?value.orValue([]) key u max 200
                 Row gap=2 align=center

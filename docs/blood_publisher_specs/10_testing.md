@@ -2,8 +2,8 @@
 
 | What | How | How long |
 |---|---|---|
-| The rules: words, leaving out, addresses of sources, templates | 72 unit tests, `make check` | 10 s |
-| Brands, sources, drives, Foundry and cleaning | `integration_test/brands.sh`, on the real service, with a book from a folder and one from Foundry | 2 s |
+| The rules: words, leaving out, addresses of sources, templates, problems | 75 unit tests, `make check` | 10 s |
+| Brands, sources, drives, Foundry, problems and cleaning | `integration_test/brands.sh`, on the real service, with a book from a folder and one from Foundry | 9 s |
 | Books, sites, links, logins, restart | `integration_test/run.sh`, on the real service | 8 s |
 | The screens against the contract | `make happ-check` | 1 s |
 
@@ -19,3 +19,5 @@ Some things that the tests prove:
 - A page that is lost is made again, and one that nobody needs is removed.
 - A change in a repository of Foundry reaches the book.
 - A login that is set is in Foundry, and goes when its site is deleted.
+- A book that breaks is a problem with its reason, and is solved by itself when the book is right again.
+- A wrong link is a warning that says which link.

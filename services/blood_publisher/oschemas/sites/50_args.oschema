@@ -1,3 +1,16 @@
+# One book of a site, as it is now.
+SitePage = {
+  section:  str
+  book:     str          # Book.id
+  title:    str
+  path:     str          # /<site>/<path>/
+  html:     u64          # bytes; 0=not made, or not shown
+  pdf:      u64
+  pdf_path: str          # /<site>/<path>/<folder>.pdf; ""=not shown
+  made_at?: otime
+  state:    str          # ready | waiting | making | failed | missing
+}
+
 SiteLoginSet = {
   site_name: str
   user:      str  # no ':'

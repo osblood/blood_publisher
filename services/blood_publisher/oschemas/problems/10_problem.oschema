@@ -1,0 +1,44 @@
+# blood_publisher.problems — what went wrong, or is not right: kept over restarts, on this Hero only, until it is solved and 30 days longer
+
+# book: cannot be made. text: made, and hdocs warns, as of a link that leads nowhere. site: a reader misses something, or a word
+# is left that the brand does not allow. brand: a mistake in brand.toml. source: cannot be brought up to date. repo: has a newer
+# version, and its folder has work that is not on the Forge. forge: does not answer. foundry: the brands cannot be read there.
+# server: a call to this service that failed, or its temp space.
+ProblemKind = "book" | "text" | "site" | "brand" | "source" | "repo" | "forge" | "foundry" | "server"
+
+ProblemLevel = "error" | "warning"  # error=a reader or you miss something
+
+# One thing that is wrong. The same again is the same problem, counted.
+Problem = {
+  id:         str
+  kind:       ProblemKind
+  level:      ProblemLevel
+  name:       str     # title of the book or site, name of the source, ..
+  line:       str     # the text in one line
+  text:       str     # all that was said, at most 8 KB
+  book?:      str     # Book.id
+  site?:      str     # Site name; kind=site
+  brand?:     str     # Brand name; kind=brand, or the brand in which a book is made
+  sites:      [str]   # Site names where the book stands
+  first_at:   otime
+  last_at:    otime
+  times:      u32
+  solved_at?: otime   # ?=still so
+}
+
+ProblemFilter = {
+  kind?:   ProblemKind
+  level?:  ProblemLevel
+  book?:   str
+  site?:   str          # of that site, and of the books on it
+  text?:   str          # in name or text, any case
+  solved:  bool = false # true=also those that are solved
+  limit:   u32 = 500    # at most 1000
+}
+
+ProblemCounts = {
+  errors:    u32
+  warnings:  u32
+  solved:    u32   # in the last 30 days
+  looked_at?: otime # when sites, brands and sources were last looked at
+}

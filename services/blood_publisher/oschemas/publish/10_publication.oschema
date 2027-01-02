@@ -26,6 +26,16 @@ TempState = {
   unused:  u32  # files of books that are on no site, link or `/` any more
 }
 
+# The check for newer versions of repositories and sources.
+CheckState = {
+  minutes:  u32    # how often; 0=never by itself
+  last_at?: otime  # since the start of this service
+  next_at?: otime
+  busy:     bool
+  taken:    [str]  # repositories of which the last check took a newer version
+  error?:   str    # the last check got no answer
+}
+
 # -32000
 BookNotFound = {
   message: str

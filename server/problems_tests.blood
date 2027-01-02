@@ -1,0 +1,41 @@
+namespace publisher.problems
+
+test "the same problem is one row, counted, until it is solved" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        make_tables()?
+        let w = Wrong { what: "r/a", text: "hdocs: no" }
+        write(.Book, w, 100, true)?
+        write(.Book, Wrong { text: "hdocs: still no", ..w.clone() }, 200, true)?
+        let one = all_rows(false)?
+        assert one.len() == 1 && one[0].times == 2 && one[0].first == 100 && one[0].last == 200 && one[0].text == "hdocs: still no"
+        over(one[0].id, 300)?
+        assert all_rows(false)?.is_empty() && all_rows(true)?.len() == 1
+        // It comes back as a new one.
+        write(.Book, w, 400, true)?
+        assert all_rows(false)?[0].times == 1 && all_rows(false)?[0].first == 400
+        assert drop("")? == 0 && drop(one[0].id)? == 1
+    }
+}
+
+test "a look solves what is no longer so, and counts nothing twice" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        make_tables()?
+        write(.Book, Wrong { what: "r/a", text: "x" }, 50, true)?
+        all_of(.Site, [Wrong { what: "s|a", text: "no such book" }, Wrong { what: "s|b", text: "still says X", level: .Warning }], 100)?
+        all_of(.Site, [Wrong { what: "s|b", text: "still says X", level: .Warning }], 200)?
+        let left = all_rows(false)?
+        assert left.len() == 2 && left[0].kind == "book" && left[1].what == "s|b" && left[1].times == 1 && left[1].first == 100 && left[1].last == 200
+        write(.Server, Wrong { what: "site_set", text: "disk" }, 300, true)?
+        done(400)?
+        assert all_rows(false)?.len() == 3
+        done(300 + DAY_SECS + 1)?
+        assert all_rows(false)?.len() == 2
+        done(300 + DAY_SECS + KEEP_SECS + 99)?
+        assert all_rows(true)?.len() == 2
+    }
+}
+
+test "one line says what it is" {
+    assert line_of("hdocs: names that are used twice:\n\nimage a.png: x, y\nimage b.png") == "names that are used twice: image a.png: x, y"
+    assert line_of("warning: link to a page that is not in the book: 06.md\nwarning: more") == "link to a page that is not in the book: 06.md" && line_of("\n") == ""
+}

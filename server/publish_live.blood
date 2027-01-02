@@ -13,9 +13,14 @@ pub struct Line {
     priv waiting: Vec<str>,
     priv running: Vec<str>,
     priv pulling: bool,
+    /// The last check for newer versions, and when the next one is.
+    priv checked: i64,
+    priv next: i64,
+    priv taken: Vec<str>,
+    priv silent: bool,
 }
 
-pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [], pulling: false } }
+pub fn Line.new() -> Line { Line { last: Map.new(), waiting: [], running: [], pulling: false, checked: 0, next: 0, taken: [], silent: false } }
 
 priv fn now() -> rpcbin.Time needs { std.sys.Clock } { rpcbin.Time { secs: std.time.wall_ns() / 1_000_000_000 } }
 
@@ -41,6 +46,9 @@ priv fn failed(e: std.sys.IoError) -> rpcbin.Fault { rpcbin.Fault { status: 1, c
 pub fn in_vain(last: Option<Publication>, changed_at: i64, t: i64) -> bool {
     last is .Some(x) && x.state == .Failed && x.asked_at.secs > changed_at && t < x.asked_at.secs + 3600
 }
+
+/// How it stands with the last time, when there was one since the start.
+pub fn state_of(line: view std.sync.Mutex<Line>, id: str) -> Option<PublishState> { line.with { mut l => if l.last.get_view(id) is .Some(x) { .Some(x.state) } else { .None } } }
 
 /// Failed in the last hour: asking again at once does not help.
 pub fn failed_lately(line: view std.sync.Mutex<Line>, id: str) -> bool needs { std.sys.Clock } {
@@ -70,7 +78,7 @@ pub fn refresh(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, sty
 priv const OFTEN: u64 = 5
 
 /// One at a time: what the other finds is also for who comes second.
-pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place } {
+pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, publisher.problems.Notes } {
     let busy = line.with { mut l =>
         let was = l.pulling
         l.pulling = true
@@ -79,7 +87,13 @@ pub fn pull(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) -> Opt
     if busy { return .Some([]) }
     let styled = publisher.sites.styled_books()
     let out = publisher.repos.pull_changed(p, styled)
-    line.with { mut l => l.pulling = false }
+    let at = now().secs
+    line.with { mut l =>
+        l.pulling = false
+        l.checked = at
+        l.silent = out is .None
+        l.taken = if out is .Some(names) { names.clone() } else { [] }
+    }
     let _ = refresh(p, line, styled)
     out
 }
@@ -88,7 +102,7 @@ pub fn minutes(p: publisher.catalog.Places) -> u32 needs { std.sys.Fs } {
     (std.num.parse_u64((std.sys.Fs.read_text("${p.data}/schedule") ?? "$OFTEN").trim()) ?? OFTEN).to_u32()
 }
 
-pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place } {
+pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line>): PublishApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, sql.Db, store.Place, publisher.problems.Notes } {
     fn book_publish(book: str) -> Publication fails { rpcbin.Fault } {
         let .Some(b) = publisher.catalog.find(p, book) else { fail unknown(book) }
         if store.having<Shown>([store.word_cell("book", b.id)])?.is_empty() { let _ = store.put<Shown>(Shown { book: b.id.clone() })? }
@@ -127,6 +141,22 @@ pub layer PublishApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<Line
     fn schedule_set(minutes: u32) -> u32 fails { rpcbin.Fault } {
         try { std.sys.Fs.write_atomic("${p.data}/schedule", std.bytes.of_str("$minutes\n"))? } catch { e => fail failed(e) }
         minutes
+    }
+
+    fn publish_again() -> u32 fails { rpcbin.Fault } {
+        let n: u32 = 0
+        for w in publisher.temp.wanted()? { if publisher.catalog.about(p, publisher.catalog.both_of(w.id).0) is .Some(_) { let _ = ask(line, w.id); n += 1 } }
+        n
+    }
+
+    fn check_get() -> CheckState fails { rpcbin.Fault } {
+        let minutes = publisher.publish.minutes(p)
+        line.with { mut l => CheckState {
+            minutes, busy: l.pulling, taken: l.taken.clone(),
+            last_at: if l.checked > 0 { .Some(rpcbin.Time { secs: l.checked }) } else { .None },
+            next_at: if minutes > 0 && l.next > 0 { .Some(rpcbin.Time { secs: l.next }) } else { .None },
+            error: if l.silent { .Some("the Forge does not say which repositories changed") } else { .None },
+        } }
     }
 
     fn schedule_get() -> u32 fails { rpcbin.Fault } { publisher.publish.minutes(p) }
@@ -175,11 +205,11 @@ priv fn next(line: view std.sync.Mutex<Line>) -> Option<str> {
 
 /// One worker: makes books until it is told to stop.
 pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u64)
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, rpcbin.Live, std.tasks.Tasks }
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, rpcbin.Live, std.tasks.Tasks, publisher.problems.Notes }
 {
     while (try std.tasks.sleep(std.time.millis(50))) is .Ok(_) {
         while next(line) is .Some(id) {
-            let out: Result<bool, str> = try { .Ok(make(p, id, "${p.temp()}/work/$me")?) } catch {
+            let out: Result<(bool, str), str> = try { .Ok(make(p, id, "${p.temp()}/work/$me")?) } catch {
                 Failed { why } => .Err(why),
                 std.sys.IoError { kind, path } => .Err("$path: $kind"),
             }
@@ -189,16 +219,23 @@ pub fn work(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>, me: u6
                 // Asked again meanwhile, or removed: then this is not its last word.
                 if !l.waiting.contains(id) && l.last.get_cloned(id) is .Some(x) {
                     let error: Option<str> = if out is .Err(why) { .Some(why.clone()) } else { .None }
-                    let changed = out is .Ok(c) && c
+                    let changed = out is .Ok(c) && c.0
                     l.last.insert(id.clone(), Publication { state: if error is .Some(_) { .Failed } else { .Done }, ended_at: .Some(at), changed, error, ..x })
                 }
             }
             match out {
-                .Ok(changed) => if changed {
-                    if !id.contains("|") { webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html")) }
-                    webrpc.send(SITE_NEWS, webrpc.event("*"))
+                .Ok(made) => {
+                    if made.0 {
+                        if !id.contains("|") { webrpc.send(NEWS, webrpc.event("/${webrpc.encode_path(id)}.html")) }
+                        webrpc.send(SITE_NEWS, webrpc.event("*"))
+                    }
+                    publisher.problems.Notes.solved(.Book, id)
+                    if made.1.is_empty() { publisher.problems.Notes.solved(.Text, id) } else { publisher.problems.Notes.told(.Text, publisher.problems.Wrong { what: id.clone(), text: made.1.clone(), level: .Warning }) }
                 },
-                .Err(why) => std.sys.Stdio.eprintln("$id: $why"),
+                .Err(why) => {
+                    std.sys.Stdio.eprintln("$id: $why")
+                    publisher.problems.Notes.told(.Book, publisher.problems.Wrong { what: id.clone(), text: why.clone() })
+                },
             }
             // Told to stop: the rest of the line is not made.
             if (try std.tasks.sleep(std.time.millis(1))) is .Err(_) { return }
@@ -237,8 +274,15 @@ priv fn take_ready(book: str, work: str, pdf: bool) needs { std.sys.Fs } fails {
     std.sys.Fs.write_atomic("$work/book.pdf", std.sys.Fs.read("$book/ready.pdf")?)?
 }
 
-/// `style`: the folder of the book it is to look like, or "".
-priv fn run_hdocs(book: str, style: str, work: str, pdf: bool) needs { std.sys.Process } fails { Failed } {
+/// The lines in which hdocs warns, each once.
+pub fn warnings(said: str) -> str {
+    let out: Vec<str> = []
+    for l in said.split("\n") { let t = l.trim(); if t.starts_with("warning: ") && !out.contains(t) { out.push(t) } }
+    std.text.join(out, "\n")
+}
+
+/// `style`: the folder of the book it is to look like, or "". Gives what hdocs warns of.
+priv fn run_hdocs(book: str, style: str, work: str, pdf: bool) -> str needs { std.sys.Process } fails { Failed } {
     let c = std.sys.command("hdocs")
     // `--no-publish`: it would ask us to make it again. `--keep-source`: hdocs otherwise repairs names,
     // links and headings in the repositories, which are not ours.
@@ -247,15 +291,15 @@ priv fn run_hdocs(book: str, style: str, work: str, pdf: bool) needs { std.sys.P
     // A book may have a template of its own: hdocs looks for `templates/` where it is started.
     c.cwd = book.clone()
     c.timeout_ns = HDOCS_LIMIT_NS
-    try { let _ = std.sys.Process.run(c)? } catch {
-        std.sys.Nonzero { output } => fail Failed { why: "hdocs: ${tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr })}" },
+    try { warnings(std.sys.Process.run(c)?.stderr) } catch {
+        std.sys.Nonzero { output } => { let why = tail(if output.stderr.trim().is_empty() { output.stdout } else { output.stderr }); fail Failed { why: if why.starts_with("hdocs: ") { why } else { "hdocs: $why" } } },
         std.sys.IoError { kind, .. } => fail Failed { why: "hdocs does not start or takes too long: $kind" },
     }
 }
 
 /// Makes the page of one book. True when it differs from the one that was there: only then it is
-/// replaced, so nobody loads the same page again.
-priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
+/// replaced, so nobody loads the same page again. And what hdocs warns of.
+priv fn make(p: publisher.catalog.Places, id: str, work: str) -> (bool, str)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Failed, std.sys.IoError }
 {
     // What changes from now on is not surely in it.
@@ -276,7 +320,7 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
         if has { style = "$work/look" }
         if pdf && publisher.catalog.there("$source/ready.html") { fail Failed { why: "only its finished PDF is here, and a brand cannot change that: show it as a page" } }
     }
-    if publisher.catalog.there("$source/ready.html") { take_ready(source, work, pdf)? } else { run_hdocs(source, style, work, pdf)? }
+    let warned = if publisher.catalog.there("$source/ready.html") { take_ready(source, work, pdf)?; "" } else { run_hdocs(source, style, work, pdf)? }
     let told = p.notes_of(id)
     if notes.len() > 0 { std.sys.Fs.make_dir_all(std.path.parent(told) ?? p.data)?; std.sys.Fs.write_atomic(told, std.bytes.of_str(std.text.join(notes, "\n")))? } else if publisher.catalog.there(told) { std.sys.Fs.remove(told)? }
     let made = "$work/book-ebook.html"
@@ -298,31 +342,35 @@ priv fn make(p: publisher.catalog.Places, id: str, work: str) -> bool
     std.sys.Fs.make_dir_all(std.path.parent(stamp) ?? p.data)?
     std.sys.Fs.write_atomic(stamp, std.bytes.of_str("$began\n"))?
     std.sys.Fs.remove_tree(work)?
-    changed
+    (changed, warned)
 }
 
 /// The end of a long complaint.
 priv fn tail(s: str) -> str {
     let t = s.trim()
-    if t.len() <= 1500 { return t }
-    t[t.floor_char_boundary(t.len() - 1500)..t.len()].clone()
+    if t.len() <= 7000 { return t }
+    t[t.floor_char_boundary(t.len() - 7000)..t.len()].clone()
 }
 
 /// Pulls what changed and refreshes, every so many minutes. The first time is one period after the start.
-pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf } {
+pub fn keep_time(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf, publisher.problems.Notes } {
     let last = std.sys.Clock.now() / 1_000_000_000
     while (try std.tasks.sleep(std.time.millis(2000))) is .Ok(_) {
         let every = minutes(p).to_u64() * 60
         let t = std.sys.Clock.now() / 1_000_000_000
+        let wall = now().secs
+        line.with { mut l => l.next = if last + every > t { wall + (last + every - t).to_i64() } else { wall } }
         if every > 0 && t >= last + every { last = t; publisher.sources.bring_all(p); let _ = pull(p, line) }
     }
 }
 
 priv const LOOK_SECS: u64 = 5
+/// Between two looks at what may be wrong.
+priv const CHECK_SECS: u64 = 60
 priv const CLEAN_SECS: u64 = 3600
 
 /// Follows the brands in Foundry, makes what is used and not there, and once an hour takes away what nobody uses.
-pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf } {
+pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, sql.Db, store.Place, foundry_rows.Shelf, publisher.problems.Notes } {
     let mark = ""
     let said = ""
     let n: u64 = 0
@@ -335,12 +383,15 @@ pub fn tend(p: publisher.catalog.Places, line: view std.sync.Mutex<Line>) needs 
                 let _ = refresh(p, line, publisher.sites.styled_books())
             }
             said = ""
-        } catch { rpcbin.Fault { text, .. } => if text != said { std.sys.Stdio.eprintln("the brands in Foundry: $text"); said = text.clone() } }
+            publisher.problems.Notes.solved(.Foundry, "brands")
+        } catch { rpcbin.Fault { text, .. } => { publisher.problems.Notes.told(.Foundry, publisher.problems.Wrong { what: "brands", text: "the brands cannot be read: $text" }); if text != said { std.sys.Stdio.eprintln("the brands in Foundry: $text"); said = text.clone() } } }
         try {
             let _ = publisher.temp.mend(p, line)?
             // Not at the start: the rows may still have to come from Foundry.
             if n % (CLEAN_SECS / LOOK_SECS) == CLEAN_SECS / LOOK_SECS - 1 { let _ = publisher.temp.clean(p)? }
-        } catch { rpcbin.Fault { text, .. } => std.sys.Stdio.eprintln("the temp space: $text") }
+            // Once a minute, and the first time when what is missing had time to be made.
+            if n % (CHECK_SECS / LOOK_SECS) == 1 { publisher.problems.look(p)? }
+        } catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("the temp space: $text"); publisher.problems.Notes.told(.Server, publisher.problems.Wrong { what: "temp space", text }) } }
         n += 1
         if (try std.tasks.sleep(std.time.millis(LOOK_SECS.to_i64() * 1000))) is .Err(_) { return }
     }

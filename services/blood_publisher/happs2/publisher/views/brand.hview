@@ -4,6 +4,7 @@ view brand "Brand"
 use blood_publisher.brands
 use blood_publisher.books
 
+fn files_of(all: [{path: string, size: int}], p: string) -> bool = all.exists(f, f.path == p)
 state name: string = "" route
 # The file that is open, and its text as it was read.
 state file: string = ""
@@ -18,6 +19,13 @@ state deleting: bool = false
 
 query brand = blood_publisher.brands.brand_get(name=name)
 query books = blood_publisher.books.book_list(filter={})
+
+let has_picture = files_of(brand.?value.?files.orValue([]), "background.jpg")
+query picture = blood_publisher.brands.brand_file_get(req={brand=name, path="background.jpg"})
+    when has_picture
+let logos = brand.?value.?files.orValue([]).map(f, f.path).filter(p, p == "logo.png" or p == "logo.webp" or p == "logo.svg")
+query logo = blood_publisher.brands.brand_file_get(req={brand=name, path=(size(logos) == 0 ? "" : logos[0])})
+    when size(logos) > 0 and logos[0] != "logo.svg"
 
 let files = brand.?value.hasValue() ? brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).files : []
 let faults = brand.?value.orValue({name="", title="", files=[], sites=[], faults=[]}).faults
@@ -58,6 +66,14 @@ action drop_file(path: string) = call blood_publisher.brands.brand_file_delete(r
         reload brand
     on err: toast danger ("Could not delete the file: " + err.message)
 
+action put_picture(path: string, data: string) = call blood_publisher.brands.brand_file_set(file={brand=name, path=path, data=data})
+    on ok
+        toast success (path + " is in the brand")
+        reload brand
+        reload picture
+        reload logo
+    on err: toast danger ("Could not add the picture: " + err.message)
+
 action try_it = call blood_publisher.brands.brand_try(req={brand=name, book=t_book, text=t_text})
     on ok: set t_out = result
     on err: toast danger ("Could not try it: " + err.message)
@@ -82,6 +98,26 @@ Column gap=4 padding=5
         Alert "Something in brand.toml is not right. That line does nothing." tone=warning
         for f in faults key f max 50
             Text f tone=mut size=12
+    Card title="How it looks"
+        Column gap=3
+            Row gap=4 align=start
+                Column gap=2 width="320px"
+                    if has_picture and picture.?value.hasValue()
+                        Image picture.?value.orValue([]) alt="The picture behind the page" width="320px"
+                    else
+                        Text (has_picture ? "Reading the picture…" : "No picture behind the page") tone=mut size=12
+                Column gap=2 grow=1
+                    if logo.?value.hasValue()
+                        Image logo.?value.orValue([]) alt="The logo" width="120px"
+                    elif size(logos) > 0
+                        Text "The logo is an SVG: open the site to see it." tone=mut size=12
+                    Text (title == "" ? name : title) weight=bold size=20
+                    Text "The title, the picture and the logo of the page. Colours show on the site itself." tone=mut size=12
+            Row gap=3 align=start
+                Upload "Picture behind the page" accept=".jpg,.jpeg" max=1000000 hint="A jpg, at most 1 MB."
+                    on file: put_picture(path="background.jpg", data=base64.bytes(file.data))
+                Upload "Logo" accept=".png,.svg,.webp" max=1000000 hint="A png, svg or webp."
+                    on file: put_picture(path=(file.name.lowerAscii().endsWith(".svg") ? "logo.svg" : (file.name.lowerAscii().endsWith(".webp") ? "logo.webp" : "logo.png")), data=base64.bytes(file.data))
     Table files as f key=f.path placeholder="Find a file"
         on select: if readable(key): open_file(path=key)
         Col "File" by=f.path

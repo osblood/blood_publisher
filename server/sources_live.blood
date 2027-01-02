@@ -83,6 +83,13 @@ priv fn state(p: publisher.catalog.Places, s: Source, books: u32) -> SourceState
     SourceState { name: s.name.clone(), books, at: if t > 0 { .Some(rpcbin.Time { secs: t }) } else { .None }, version: if w.len() > 1 { w[1].clone() } else { "" }, error: if w.len() > 2 && !w[2].is_empty() { .Some(w[2].clone()) } else { .None } }
 }
 
+/// Why the last time did not go well, of each source that is on.
+pub fn troubles(p: publisher.catalog.Places) -> Vec<(str, str)> needs { std.sys.Fs, sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out: Vec<(str, str)> = []
+    for s in store.all<Source>()? { if s.enabled && state(p, s, 0).error is .Some(why) { out.push((s.name.clone(), why.clone())) } }
+    out
+}
+
 /// All that are on; the books of one that is off or deleted are gone at once.
 pub fn bring_all(p: publisher.catalog.Places) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, foundry_rows.Shelf, sql.Db, store.Place } {
     let all: Vec<Source> = store.all<Source>() catch { rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("the sources cannot be read: $text"); return } }

@@ -109,6 +109,23 @@ call source_sync '{"name":"test_foundry"}' sources >/dev/null; "$bin" refresh >/
 until_has /@test_foundry/one.html "changed there" || fail "a change in Foundry does not reach the book"
 "$bin" remove @test_foundry/one >/dev/null
 
+# A book that breaks is a problem that stays, and is solved when the book is right again. So is a wrong link, as a warning.
+problem() { call problem_list "{\"filter\":{\"book\":\"$id\",\"kind\":\"$1\",\"solved\":${2:-false}}}" problems; }
+call problem_look '{}' problems | has '"looked_at"' || fail "nothing is looked at"
+mv "$book/booklet.toml" "$book/booklet.keep"; printf 'title = "test_ broken\n' > "$book/booklet.toml"
+"$bin" publish "$id" >/dev/null 2>&1 && fail "a broken booklet.toml is made"
+problem book | has '"kind":"book"' || fail "a book that cannot be made is no problem"
+one=$(problem book | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+mv "$book/booklet.keep" "$book/booklet.toml"; printf '# Inside\n\n[nowhere](99_none.md)\n' > "$book/02_inside.md"
+call problem_retry "{\"id\":\"$one\"}" problems | has '"result":true' || fail "a problem cannot be tried again"
+for _ in $(seq 100); do problem book true | grep -q '"solved_at"' && break; sleep 0.1; done
+problem book true | has '"solved_at"' || fail "a problem is not solved when the book is right again"
+problem text | has '"kind":"text"' || fail "a wrong link is no problem"
+problem text | has '99_none.md' || fail "the problem does not say which link"
+call problem_get '{"id":"0000"}' problems | has '"code":-32000' || fail "a problem that is not there is given"
+call check_get '{}' publish | has '"minutes"' || fail "the check does not say how often"
+for x in "$one" $(problem text | sed 's/"id":"/\n&/g' | sed -n 's/^"id":"\([^"]*\)".*/\1/p'); do call problem_forget "{\"id\":\"$x\"}" problems >/dev/null; done
+
 # Settings are in Foundry; passwords are not for callers.
 for _ in $(seq 50); do call repo_find_files '{"req":{"repo_name":"publisher","pattern":"*","directory":""}}' repo blood_foundry | grep -qF "sites/site/$site.otoml" && break; sleep 0.1; done
 call repo_find_files '{"req":{"repo_name":"publisher","pattern":"*","directory":""}}' repo blood_foundry | has "sites/site/$site.otoml" || fail "the site is not in Foundry"

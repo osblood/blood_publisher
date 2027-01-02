@@ -16,4 +16,4 @@ Put the repository `publisher` on two Heroes, and let Foundry sync it. Then both
 - **The same row changed on both at once:** Foundry keeps both versions in its history, and the last one is used.
 - **Statistics are not added up.** Each counts its own readers.
 
-This was designed for, and its parts are tested on one Hero. Two publishers on two Heroes were not tried yet: see [What is open](../10_what_is_open.md).
+This was designed for, and its parts are tested on one Hero. Two publishers on two Heroes were not tried yet: see [What is open](../11_what_is_open.md).

@@ -43,6 +43,14 @@ action change(on: bool) = call blood_publisher.links.link_set(data={sid=mine.map
         toast success "Saved"
     on err: toast danger ("Not saved: " + err.message)
 
+action forget_views = call blood_publisher.links.view_forget(link=link)
+    confirm {title="Clear what was read?", effect="The link keeps working. What was counted until now is gone for good.", verb="Clear"}
+    on ok
+        toast success (string(result) + " views are gone")
+        reload totals
+        reload seen
+    on err: toast danger ("Could not clear it: " + err.message)
+
 action remove = call blood_publisher.links.link_delete(sid=mine.map(l, l.?sid.orValue("0000")).first().orValue("0000"))
     on ok
         toast success "The link is gone"
@@ -75,6 +83,8 @@ Column gap=4 padding=5
                     set editing = true
             Button (is_on ? "Turn off" : "Turn on") disabled=change.running
                 on click: change(on=(not is_on))
+            Button "Clear statistics" disabled=forget_views.running
+                on click: forget_views()
             Button "Delete" tone=danger
                 on click: set deleting = true
     if one

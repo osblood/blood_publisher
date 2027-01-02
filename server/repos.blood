@@ -93,16 +93,18 @@ priv fn is_clean(folder: str) -> bool needs { std.sys.Process } {
 
 /// Asks the Forge, and pulls what was pushed of the repositories with published books. Gives their
 /// names. `.None`: the Forge gave no answer, or not a whole one; then nothing is forgotten.
-pub fn pull_changed(p: publisher.catalog.Places, styled: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn pull_changed(p: publisher.catalog.Places, styled: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, publisher.problems.Notes } {
     let file = "${p.data}/repos_seen"
     let s = read_seen(std.sys.Fs.read_text(file) ?? "")
     let was = s.since.clone()
     let old = s.waiting.clone()
     for n in 1..PAGES + 1 {
-        let .Some(page) = pushed_page(n) else { std.sys.Stdio.eprintln("$FORGE does not say which repositories changed"); return .None }
+        let .Some(page) = pushed_page(n) else { publisher.problems.Notes.told(.Forge, publisher.problems.Wrong { what: "forge", text: "$FORGE does not say which repositories changed: nothing newer is taken until it does" }); return .None }
         if !take(mut s, was, page) { break }
     }
+    publisher.problems.Notes.solved(.Forge, "forge")
     let pulled: Vec<str> = []
+    let left: Vec<publisher.problems.Wrong> = []
     if s.waiting.len() > 0 {
         let ours = checkouts(p, styled)
         // What is not ours is nothing to wait for.
@@ -112,7 +114,9 @@ pub fn pull_changed(p: publisher.catalog.Places, styled: Vec<str>) -> Option<Vec
             if !s.waiting.contains(name) { continue }
             if !is_newest(name, folder) {
                 if !is_clean(folder) || said("lab", ["repo", "pull", name.clone(), "--no-commit"], folder) is .None {
-                    if !old.contains(name) { std.sys.Stdio.eprintln("$name has a newer version, and its folder has work that is not on the Forge, or cannot be pulled: left as it is") }
+                    let why = "it has a newer version on the Forge, and $folder has work that is not there, or cannot be pulled: it is left as it is"
+                    if !old.contains(name) { std.sys.Stdio.eprintln("$name: $why") }
+                    left.push(publisher.problems.Wrong { what: name.clone(), text: why, level: .Warning })
                     continue
                 }
                 pulled.push(name.clone())
@@ -122,6 +126,7 @@ pub fn pull_changed(p: publisher.catalog.Places, styled: Vec<str>) -> Option<Vec
             keep(file, s)
         }
     }
+    publisher.problems.Notes.settle(.Repo, left)
     keep(file, s)
     .Some(pulled)
 }

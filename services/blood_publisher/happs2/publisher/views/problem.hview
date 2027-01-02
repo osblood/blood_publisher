@@ -1,0 +1,65 @@
+# One thing that went wrong: what was said, since when, who misses something, and a way to try it again.
+view problem "Problem"
+
+use blood_publisher.problems
+
+state id: string = "" route
+
+query one = blood_publisher.problems.problem_get(id=id)
+    refresh every 3s
+
+let p = one.?value
+let kind = string(p.?kind.orValue(""))
+let solved = p.?solved_at.hasValue() and int(p.?solved_at.orValue(0)) > 0
+
+fn day(t: int) -> string = t == 0 ? "" : string(timestamp(t)).substring(0, 16).replace("T", " ")
+fn about(k: string) -> string = k == "book" ? "This book cannot be made. Readers keep the last page that was good; when there was none, they get a page that says to come back later." : (k == "text" ? "The book is made. These links in it lead nowhere, or these pictures are not there." : (k == "site" ? "A reader of this site misses something, or reads a word that its brand does not allow." : (k == "brand" ? "A line in brand.toml is not right. That line does nothing; the rest of the brand works." : (k == "source" ? "What is new there does not come in. The books that were fetched before stay in use." : (k == "repo" ? "Somebody worked in this folder. Push or undo that work, and the newer version is taken by itself." : (k == "forge" ? "Books are not refreshed from the Forge until it answers." : (k == "foundry" ? "Changes of settings and brands do not come in until Foundry answers." : "Something in Publisher itself went wrong."))))))) 
+fn todo(k: string) -> string = k == "source" ? "Fetch it again" : (k == "repo" or k == "forge" ? "Check again" : (k == "book" or k == "text" ? "Make it again" : "Look again"))
+
+action retry = call blood_publisher.problems.problem_retry(id=id)
+    on ok
+        toast success (result ? "It is being done again" : "Looked again")
+        reload one
+    on err: toast danger ("Could not try it again: " + err.message)
+
+action forget = call blood_publisher.problems.problem_forget(id=id)
+    on ok: go main(tab="problems")
+    on err: toast danger ("Could not take it off the list: " + err.message)
+
+Column gap=4 padding=5
+    PageHead (p.?name.orValue("Problem")) sub=(p.?book.orValue(p.?site.orValue("")))
+        Button "All problems" icon="arrow-left"
+            on click: go main(tab="problems")
+        if not solved
+            Button (retry.running ? "Busy…" : todo(kind)) tone=primary disabled=(retry.running or not p.hasValue())
+                on click: retry()
+    LoadError of=one title="Could not read this problem" method="blood_publisher.problems.problem_get" retry=true
+        on retry: reload one
+    if p.hasValue()
+        if solved
+            Alert "This is solved." tone=success
+        else
+            Alert about(kind) tone=(string(p.?level.orValue("error")) == "error" ? "danger" : "warning")
+        Card title="What was said"
+            Column gap=3
+                Code p.?text.orValue("")
+                Row
+                    CopyButton p.?text.orValue("") label="Copy" what="the text" size=sm
+        Card title="About it"
+            KeyValue items=[["Since", day(int(p.?first_at.orValue(0)))], ["Last seen", day(int(p.?last_at.orValue(0)))], ["How often", string(p.?times.orValue(1))], ["Solved", solved ? day(int(p.?solved_at.orValue(0))) : "No"], ["On the sites", size(p.?sites.orValue([])) == 0 ? "None" : p.?sites.orValue([]).join(", ")]]
+        Row gap=2
+            if p.?site.orValue("") != ""
+                Button "Open the site"
+                    on click: go site(name=p.?site.orValue(""))
+            elif size(p.?sites.orValue([])) > 0
+                Button ("Open the site " + p.?sites.orValue([])[0])
+                    on click: go site(name=p.?sites.orValue([])[0])
+            if p.?brand.orValue("") != ""
+                Button "Open the brand"
+                    on click: go brand(name=p.?brand.orValue(""))
+            if kind == "source"
+                Button "Open the sources"
+                    on click: go main(tab="sources")
+            Button "Take it off the list" disabled=forget.running
+                on click: forget()
+        Text "It comes back by itself when it is still so." tone=mut size=12

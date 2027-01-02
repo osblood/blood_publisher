@@ -16,6 +16,8 @@ All service commands connect to the running `blood_publisher` socket and return 
 | `hpub sites` | Prints every configured site (`/name/`, title, enabled/open/login count) followed by any `site_check` warnings for missing books, HTML, PDFs, or pictures. |
 | `hpub pull` | Queries Forgejo for pushed repositories containing published books, pulls clean checkouts, triggers `refresh`, and prints pulled repository names. |
 | `hpub schedule [MINUTES]` | Prints or sets the automatic Forge pull-and-refresh interval in minutes (`0` disables; maximum `525600`; default `5`). Persists across restarts. |
+| `hpub problems [WORD]` | What is wrong now, with what was said in full. Exit code `1` when there is an error. |
+| `hpub again` | Makes every page again that somebody is shown, also of books that did not change. |
 | `hpub brands` | Lists the brands, the sites that use them, and what is wrong in them. |
 | `hpub brand-new <NAME> [FROM]` | Makes a brand, as the one that comes with the app or as a copy of another. |
 | `hpub sources` | Lists the sources, their number of books, and what is wrong. |
@@ -67,7 +69,7 @@ curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock \
 
 After binding the domain:
 
-1. Set the public base address in **Publisher → Secret links → Change** to `https://books.example.com` so copied secret links carry the public URL.
+1. Set the public base address in **Publisher → Settings → Change** to `https://books.example.com` so copied secret links carry the public URL.
 2. Decide whether `/` should remain closed to proxy traffic (default), require Basic Auth, or be open by setting `BLOOD_PUBLISHER_LOGINS` and running `hpub --restart`.
 
 ## Environment Variables and Secrets
@@ -89,6 +91,6 @@ After binding the domain:
 | `403 Nobody has a login here yet` on `/` | `BLOOD_PUBLISHER_LOGINS` is unset when accessing `/` through `hero_proxy`. | Set `lab secrets set BLOOD_PUBLISHER_LOGINS ...` and run `hpub --restart`, or access a curated site (`/<site>/`) or secret link (`/v/<token>/`) instead. |
 | `503 This is being made. Please try again in a minute.` | A secret link was just created for an unpublished book (or PDF) that is still building. | Wait a few seconds and reload; inspect build status with `hpub --logs -n 50` or `hpub publish <book>`. |
 | Repository not updated by `hpub pull` | The checkout has modified tracked files or unpushed local commits. | Commit/push or stash local changes in that repo; Publisher intentionally skips dirty worktrees and retries on the next cycle. |
-| Book stays at old version after editing | `hdocs` failed on the latest edit; Publisher kept the last working page and paused auto-retry for 1 hour. | Run `hpub publish <book>` to see the exact `hdocs` error, fix the book source, and republish. |
+| Book stays at old version after editing | `hdocs` failed on the latest edit; Publisher kept the last working page and paused auto-retry for 1 hour. | Look in the tab **Problems**, or run `hpub problems`, for what `hdocs` said. Correct the book, and click **Make it again**. |
 | `hpub list` does not show a new book | Missing `.collection_docs` marker (within 3 folders of repo root) or missing `booklet.toml`, or parent folder starts with `_` or `.`. | Verify `<repo>/docs/.collection_docs` and `<book>/booklet.toml` exist and are not under a skipped directory. |
 | `hpub` socket does not answer | Service is stopped or not started yet. | Run `hpub --start` and check `hpub --status` and `hpub --logs`. |

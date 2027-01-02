@@ -7,8 +7,13 @@ use blood_publisher.publish
 use blood_publisher.links
 use blood_publisher.brands
 use blood_publisher.sources
+use blood_publisher.problems
 
-state tab: string = "sites" route
+state tab: string = "overview" route
+state solved: bool = false
+# The problem list is for one level, or "" for all.
+state level: string = ""
+state f_every: int = 5
 state adding: bool = false
 state new_name: string = ""
 state new_title: string = ""
@@ -42,7 +47,20 @@ state s_on: bool = true
 
 query sites = blood_publisher.sites.site_list_full()
 query books = blood_publisher.books.book_list(filter={})
-    when tab != "sites"
+    when tab == "books" or tab == "links"
+query counts = blood_publisher.problems.problem_counts()
+    refresh every 10s
+query wrong = blood_publisher.problems.problem_list(filter={solved=solved, limit=500})
+    when tab == "problems" or tab == "overview" or tab == "books"
+    refresh every 10s
+query made_now = blood_publisher.publish.publication_list()
+    when tab == "overview" or tab == "books"
+    refresh every 3s
+query week = blood_publisher.links.view_totals(filter={days=7, limit=1})
+    when tab == "overview"
+query check = blood_publisher.publish.check_get()
+    when tab == "overview" or tab == "settings"
+    refresh every 10s
 query brands = blood_publisher.brands.brand_list()
     when tab == "brands"
 query sources = blood_publisher.sources.source_list_full()
@@ -51,14 +69,13 @@ query states = blood_publisher.sources.source_states()
     when tab == "sources"
     refresh every 10s
 query temp = blood_publisher.publish.temp_get()
-    when tab == "sources"
+    when tab == "settings"
 query links = blood_publisher.links.link_list_full()
-    when tab == "links"
+    when tab == "links" or tab == "overview"
 query uses = blood_publisher.links.link_uses()
     when tab == "links"
     refresh every 30s
 query address = blood_publisher.links.address_get()
-query every_min = blood_publisher.publish.schedule_get()
 
 let all = sites.?value.orValue([])
 let taken = all.exists(s, s.name == new_name.trim())
@@ -68,6 +85,15 @@ action create = call blood_publisher.sites.site_set(data={name=new_name.trim(), 
         set adding = false
         go site(name=new_name.trim())
     on err: toast danger ("Could not make the site: " + err.message)
+
+let problems = wrong.?value.orValue([])
+let open_ones = problems.filter(x, not x.?solved_at.hasValue())
+let errors = counts.?value.?errors.orValue(0)
+let warnings = counts.?value.?warnings.orValue(0)
+let busy = made_now.?value.orValue([]).filter(x, x.state == "queued" or x.state == "running")
+let busy_ids = busy.map(x, x.book.split("|").first().orValue(""))
+let broken_ids = open_ones.filter(x, x.kind == "book").map(x, x.?book.orValue(""))
+fn kind_word(k: string) -> string = k == "book" ? "Book not made" : (k == "text" ? "Link or picture" : (k == "site" ? "Site" : (k == "brand" ? "Brand" : (k == "source" ? "Source" : (k == "repo" ? "Repository" : (k == "forge" ? "Forge" : (k == "foundry" ? "Foundry" : "Publisher")))))))
 
 let known = books.?value.orValue([])
 let base = address.?value.orValue("")
@@ -92,10 +118,42 @@ action set_address = call blood_publisher.links.address_set(address=f_address.tr
         reload address
     on err: toast danger ("Not saved: " + err.message)
 
+# Links that end within two weeks.
+let ending = links.?value.orValue([]).filter(l, l.enabled and int(l.?ends_at.orValue(0)) > int(ui.now) and int(l.?ends_at.orValue(0)) < int(ui.now) + 1209600)
+
+action look = call blood_publisher.problems.problem_look()
+    on ok
+        toast success "Looked at every site, brand and source"
+        reload counts
+        reload wrong
+    on err: toast danger ("Could not look: " + err.message)
+
+action clear_solved = call blood_publisher.problems.problem_forget(id="")
+    on ok
+        reload counts
+        reload wrong
+    on err: toast danger ("Could not clear the list: " + err.message)
+
+action set_every = call blood_publisher.publish.schedule_set(minutes=f_every)
+    on ok
+        toast success (result == 0 ? "Not checked by itself any more" : "Checked every " + string(result) + " minutes")
+        reload check
+    on err: toast danger ("Not saved: " + err.message)
+
+action again = call blood_publisher.publish.publish_again()
+    confirm {title="Make every page again?", effect="Readers keep the pages that are there until the new ones are ready.", verb="Make again"}
+    on ok: toast success (string(result) + " books are being made")
+    on err: toast danger ("Could not start: " + err.message)
+
+action unpublish(book: string) = call blood_publisher.publish.book_unpublish(book=book)
+    confirm {title="Take this book off the first page?", effect="Its source stays. Sites and links that show it keep it.", verb="Take off"}
+    on ok: reload books
+    on err: toast danger ("Could not take it off: " + err.message)
+
 action check_forge = call blood_publisher.publish.repo_pull()
     on ok
         toast success (size(result) == 0 ? "Every repository is up to date" : "Newer version taken of " + result.join(", "))
-        reload books
+        reload check
     on err: toast danger ("Could not check the repositories: " + err.message)
 
 action make_brand = call blood_publisher.brands.brand_new(req={name=b_name.trim(), from=b_from})
@@ -163,8 +221,118 @@ Column gap=4 padding=5
                 set new_name = ""
                 set new_title = ""
                 set adding = true
-    Segmented options=["sites", "links", "brands", "sources", "books"] labels=["Sites", "Secret links", "Brands", "Sources", "All books"] value<=>tab
-    if tab == "sites"
+    Segmented options=["overview", "sites", "links", "brands", "sources", "books", "problems", "settings"] labels=["Overview", "Sites", "Secret links", "Brands", "Sources", "All books", (errors + warnings == 0 ? "Problems" : "Problems (" + string(errors + warnings) + ")"), "Settings"] value<=>tab
+    if tab == "overview"
+        Grid columns=4 gap=3 min=180
+            StatCard "Problems" value=string(errors) tone=(errors > 0 ? "danger" : "success") hint=(warnings == 0 ? "No warnings" : string(warnings) + " warnings") loading=counts.loading
+                on click: set tab = "problems"
+            StatCard "Being made" value=string(size(busy)) hint=(size(busy) == 0 ? "All is ready" : "books in the line")
+                on click: set tab = "books"
+            StatCard "Sites" value=string(size(all.filter(s, s.enabled))) hint=(string(size(all.filter(s, s.enabled and s.open))) + " for everybody") loading=sites.loading
+                on click: set tab = "sites"
+            StatCard "Read in 7 days" value=string(week.?value.?views.orValue(0)) hint=(string(week.?value.?visitors.orValue(0)) + " readers, " + spent(int(week.?value.?seconds.orValue(0)))) loading=week.loading
+                on click: go readers(link="", site="")
+        LoadError of=wrong title="Could not read the problems" method="blood_publisher.problems.problem_list" retry=true
+            on retry: reload wrong
+        Card title="What needs you"
+            Column gap=2
+                for x in open_ones.slice(0, size(open_ones) < 8 ? size(open_ones) : 8) key x.id max 8
+                    Row gap=3 align=center
+                        Pill kind_word(string(x.kind)) tone=(x.level == "error" ? "danger" : "warning")
+                        Column grow=1
+                            Text x.name weight=medium
+                            Text x.line tone=mut size=12
+                        Button "Look" size=sm
+                            on click: go problem(id=x.id)
+                empty
+                    Text (wrong.loading ? "Looking…" : "Nothing. Every site is complete.") tone=mut
+                if size(open_ones) > 8
+                    Row
+                        Button ("All " + string(size(open_ones))) size=sm
+                            on click: set tab = "problems"
+        if size(busy) > 0
+            Card title="Being made now"
+                Column gap=1
+                    for x in busy key x.book max 20
+                        Row gap=3 align=center
+                            Column grow=1
+                                Text x.book mono=true size=12
+                            Pill (x.state == "running" ? "Busy" : "Waits")
+        if size(ending) > 0
+            Card title="Links that end soon"
+                Column gap=2
+                    for l in ending key string(l.?sid.orValue("0000")) max 20
+                        Row gap=3 align=center
+                            Column grow=1
+                                Text l.?name.orValue("No name") weight=medium
+                            Text ("Until " + day(int(l.?ends_at.orValue(0)))) tone=mut size=12
+                            Button "Open" size=sm
+                                on click: go readers(link=string(l.?sid.orValue("0000")), site="")
+        if check.?value.hasValue()
+            Text (check.?value.?error.orValue("") != "" ? "The last check failed: " + check.?value.?error.orValue("") : ((int(check.?value.?last_at.orValue(0)) == 0 ? "Not checked for new versions since the start." : "Last checked for new versions: " + day(int(check.?value.?last_at.orValue(0))) + ".") + (check.?value.?minutes.orValue(0) == 0 ? " It is not done by itself." : " Again every " + string(check.?value.?minutes.orValue(0)) + " minutes."))) tone=mut size=12
+    elif tab == "problems"
+        Row gap=3 align=center
+            Column grow=1
+                Text "Sites, brands and sources are looked at every minute. What is right again goes by itself." tone=mut size=12
+            Switch label="Also what is solved" value<=>solved
+            if solved and counts.?value.?solved.orValue(0) > 0
+                Button "Clear what is solved" disabled=clear_solved.running
+                    on click: clear_solved()
+            Button (look.running ? "Looking…" : "Look now") disabled=look.running
+                on click: look()
+        Segmented options=["", "error", "warning"] labels=["All", "Errors", "Warnings"] value<=>level
+        LoadError of=wrong title="Could not read the problems" method="blood_publisher.problems.problem_list" retry=true
+            on retry: reload wrong
+        Table problems.filter(x, level == "" or string(x.level) == level) as x key=x.id placeholder="Find a book, site or word" loading=wrong.loading page_size=50
+            on select: go problem(id=key)
+            Col "Problem" by=(x.name + " " + x.line + " " + x.?book.orValue(""))
+                Column
+                    Text x.name weight=medium
+                    Text x.line tone=mut size=12
+            Col "Kind" by=kind_word(string(x.kind)) filter=true width="130px"
+                Text kind_word(string(x.kind))
+            Col "On" by=x.sites.join(" ") width="160px"
+                Text (x.?site.orValue("") != "" ? x.?site.orValue("") : x.sites.join(", ")) size=12
+            Col "Since" by=int(x.first_at) width="130px"
+                Text day(int(x.first_at)) size=12
+            Col "State" by=(x.?solved_at.hasValue() ? "Solved" : (x.level == "error" ? "Error" : "Warning")) filter=true width="100px"
+                Pill (x.?solved_at.hasValue() ? "Solved" : (x.level == "error" ? "Error" : "Warning")) tone=(x.?solved_at.hasValue() ? "success" : (x.level == "error" ? "danger" : "warning"))
+            empty
+                EmptyState "Nothing is wrong" icon="check"
+    elif tab == "settings"
+        SettingsGroup "Address" description="Where people reach this publisher. Links start with it. It belongs to this Hero, and is not shared with another publisher."
+            LoadError of=address title="Could not read the address" method="blood_publisher.links.address_get" retry=true
+                on retry: reload address
+            Row gap=3 align=center
+                Column grow=1
+                    Text (base == "" ? "Not set" : base) mono=true
+                Button "Change" size=sm disabled=(address.loading or address.?error.hasValue() or not address.?value.hasValue())
+                    on click
+                        set f_address = base
+                        set editing_address = true
+        SettingsGroup "New versions" description="Repositories on the Forge, and the sources, are checked by themselves. A book that changed is made again."
+            Text (check.?value.?minutes.orValue(0) == 0 ? "Now: never by itself" : "Now: every " + string(check.?value.?minutes.orValue(0)) + " minutes")
+            Row gap=2 align=end
+                Field "Every so many minutes" hint="0 is never."
+                    NumberInput value<=>f_every min=0 max=10080
+                Button "Save" disabled=set_every.running
+                    on click: set_every()
+            Text (int(check.?value.?last_at.orValue(0)) == 0 ? "Not checked since the start." : "Last checked " + day(int(check.?value.?last_at.orValue(0))) + (size(check.?value.?taken.orValue([])) == 0 ? ": all was up to date." : ": newer versions of " + check.?value.?taken.orValue([]).join(", ") + ".")) tone=mut size=12
+        SettingsGroup "Temp space" description="All pages and PDFs. They are made again when they are lost, and removed when nobody needs them."
+            if temp.?value.hasValue()
+                Row gap=3 align=center
+                    Column grow=1
+                        Text (string(temp.?value.?files.orValue(0)) + " files, " + string(int(temp.?value.?bytes.orValue(0)) / 1000000) + " MB")
+                        Text (string(temp.?value.?unused.orValue(0)) + " are not used any more. They go by themselves within the hour.") tone=mut size=12
+                    Button "Clean up now" disabled=clean.running
+                        on click: clean()
+            Row gap=3 align=center
+                Column grow=1
+                    Text "Every page again"
+                    Text "After an update of hdocs, or when something looks wrong." tone=mut size=12
+                Button "Make all again" disabled=again.running
+                    on click: again()
+    elif tab == "sites"
         LoadError of=sites title="Could not read the sites" method="blood_publisher.sites.site_list_full" retry=true
             on retry: reload sites
         Table all as s key=s.name placeholder="Find a site"
@@ -183,8 +351,6 @@ Column gap=4 padding=5
                 Pill (s.enabled ? "On" : "Off") tone=(s.enabled ? "success" : "neutral")
             empty
                 EmptyState "No sites yet. Make one, and choose its books." icon="book"
-        if every_min.?value.hasValue()
-            Text (every_min.?value.orValue(0) == 0 ? "Books are not refreshed by themselves." : "Every " + string(every_min.?value.orValue(0)) + " minutes the repositories are checked, and books that changed are made again.") tone=mut size=12
     elif tab == "links"
         LoadError of=links title="Could not read the links" method="blood_publisher.links.link_list_full" retry=true
             on retry: reload links
@@ -289,14 +455,6 @@ Column gap=4 padding=5
                 Text (not s.enabled ? "Off" : (stands.exists(x, x.name == s.name and x.?error.hasValue()) ? stands.filter(x, x.name == s.name).map(x, x.?error.orValue("")).join("") : "Good")) size=12
             empty
                 EmptyState "No other sources. Add a git repository, one of Foundry, or a folder." icon="book"
-        if temp.?value.hasValue()
-            Card title="Temp space"
-                Row gap=3 align=center
-                    Column grow=1
-                        Text ("All pages and PDFs: " + string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).files) + " files, " + string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).bytes / 1000000) + " MB")
-                        Text (string(temp.?value.orValue({path="", files=0, bytes=0, unused=0}).unused) + " are not used any more. They go by themselves within the hour.") tone=mut size=12
-                    Button "Clean up now" disabled=clean.running
-                        on click: clean()
     else
         LoadError of=books title="Could not read the books" method="blood_publisher.books.book_list" retry=true
             on retry: reload books
@@ -307,11 +465,18 @@ Column gap=4 padding=5
                 Text b.repo
             Col "Id" by=b.id
                 Text b.id mono=true size=12
-            Col "State" by=(b.?url.hasValue() ? (b.stale ? "Changed since" : "Published") : "Not published") filter=true
-                Pill (b.?url.hasValue() ? (b.stale ? "Changed since" : "Published") : "Not published") tone=(b.?url.hasValue() ? (b.stale ? "warning" : "success") : "neutral")
-            Col "" width="120px" sort=false
-                Button "Publish" size=sm disabled=publish.running
-                    on click: publish(book=b.id)
+            Col "State" by=(b.id in broken_ids ? "Not made" : (b.id in busy_ids ? "Being made" : (b.?url.hasValue() ? (b.stale ? "Changed since" : "Made") : "Not published"))) filter=true width="140px"
+                Pill (b.id in broken_ids ? "Not made" : (b.id in busy_ids ? "Being made" : (b.?url.hasValue() ? (b.stale ? "Changed since" : "Made") : "Not published"))) tone=(b.id in broken_ids ? "danger" : (b.?url.hasValue() and not b.stale ? "success" : "neutral"))
+            Col "" width="230px" sort=false
+                Row gap=1
+                    Button (b.?url.hasValue() ? "Make again" : "Publish") size=sm disabled=publish.running
+                        on click: publish(book=b.id)
+                    if b.id in broken_ids
+                        Button "Why" size=sm
+                            on click: go problem(id=open_ones.filter(x, x.kind == "book" and x.?book.orValue("") == b.id).map(x, x.id).first().orValue(""))
+                    elif b.?url.hasValue()
+                        Button "Take off" size=sm
+                            on click: unpublish(book=b.id)
             empty
                 EmptyState "No books in the repositories of this Hero" icon="book"
     Modal title="New site" open=adding

@@ -44,6 +44,36 @@ priv fn missing(p: publisher.catalog.Places, s: Site, b: SiteBook) -> Vec<str> n
     out
 }
 
+/// All that a visitor would miss: the book, or "" for the site itself, and what.
+pub fn lacks(p: publisher.catalog.Places, site: Site) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out: Vec<(str, str)> = []
+    if site.style_from is .Some(x) && publisher.catalog.about(p, x) is .None { out.push((x.clone(), "no such book")) }
+    if site.brand is .Some(x) && !publisher.catalog.there(p.look("#$x")) { out.push(("", "no such brand")) }
+    for s in site.sections { for b in s.books { for what in missing(p, site, b) { out.push((b.book.clone(), what.clone())) } } }
+    out
+}
+
+priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { let s: Option<std.sys.Stat> = try std.sys.Fs.stat(path); if s is .Some(x) { x.len } else { 0 } }
+
+priv fn page_now(p: publisher.catalog.Places, line: view std.sync.Mutex<publisher.publish.Line>, site: Site, part: SiteSection, b: SiteBook) -> SitePage needs { std.sys.Fs } {
+    let id = site.made(b)
+    let about = publisher.catalog.about(p, b.book)
+    let html = if b.form == .Pdf { 0 } else { size_of(p.page_of(id)) }
+    let pdf = if b.form == .Html { 0 } else { size_of(p.pdf_of(id)) }
+    let at = "/${site.name}/${b.at()}/"
+    SitePage {
+        section: part.title.clone(), book: b.book.clone(), title: (b.title ?? (if about is .Some(a) { a.title.clone() } else { b.book.clone() })).clone(), path: at.clone(), html, pdf,
+        pdf_path: if b.form == .Html { "" } else { "$at${webrpc.encode_path("${publisher.catalog.name_of(b.book)}.pdf")}" },
+        made_at: if publisher.catalog.made_at(p, id) is .Some(t) && t > 0 { .Some(rpcbin.Time { secs: t / 1_000_000_000 }) } else { .None },
+        state: if about is .None { "missing" } else {
+            match publisher.publish.state_of(line, id) {
+                .Some(.Failed) => "failed", .Some(.Running) => "making", .Some(.Queued) => "waiting",
+                _ => if (b.form != .Pdf && html == 0) || (b.form != .Html && pdf == 0) { "waiting" } else { "ready" },
+            }
+        },
+    }
+}
+
 pub layer SitesApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publisher.publish.Line>): SitesApi needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn site_login_set(login: SiteLoginSet) -> bool fails { rpcbin.Fault } {
         let site = need(login.site_name)?
@@ -65,14 +95,15 @@ pub layer SitesApi.Live(p: publisher.catalog.Places, line: std.sync.Mutex<publis
     fn site_check(site_name: str) -> std.Vec<SiteMissing> fails { rpcbin.Fault } {
         let out: Vec<SiteMissing> = []
         let site = need(site_name)?
-        if site.style_from is .Some(x) && publisher.catalog.about(p, x) is .None { out.push(SiteMissing { site_name: site_name.clone(), book: x.clone(), what: "no such book" }) }
-        if site.brand is .Some(x) {
-            let faults: Vec<str> = if publisher.catalog.there(p.look("#$x")) { publisher.brands.rules_of(p, x).faults.clone() } else { ["no such brand"] }
-            for f in faults { out.push(SiteMissing { site_name: site_name.clone(), book: "", what: f.clone() }) }
-        }
-        for s in site.sections {
-            for b in s.books { for what in missing(p, site, b) { out.push(SiteMissing { site_name: site_name.clone(), book: b.book.clone(), what: what.clone() }) } }
-        }
+        if site.brand is .Some(x) { for f in publisher.brands.rules_of(p, x).faults { out.push(SiteMissing { site_name: site_name.clone(), book: "", what: f.clone() }) } }
+        for (book, what) in lacks(p, site) { out.push(SiteMissing { site_name: site_name.clone(), book: book.clone(), what: what.clone() }) }
+        out
+    }
+
+    fn site_pages(site_name: str) -> std.Vec<SitePage> fails { rpcbin.Fault } {
+        let site = need(site_name)?
+        let out: Vec<SitePage> = []
+        for s in site.sections { for b in s.books { out.push(page_now(p, line, site, s, b)) } }
         out
     }
 

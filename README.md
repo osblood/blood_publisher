@@ -172,6 +172,7 @@ curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock http://x/api/
 | `links` | secret links to a book or a site, and who read what |
 | `brands` | brands and their files |
 | `sources` | where books come from |
+| `problems` | what went wrong: books that cannot be made, wrong links, sources that do not answer |
 | `readers` | the rows of logins; only the service itself |
 | `vfs` | each site as a drive |
 | `http` | the web site itself, as a web server over binary RPC |

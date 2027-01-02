@@ -13,7 +13,7 @@ tick   = true
 
 [needs]
 services   = ["blood_publisher"]
-rpc        = ["blood_publisher.sites.*", "blood_publisher.books.*", "blood_publisher.publish.*", "blood_publisher.links.*", "blood_publisher.brands.*", "blood_publisher.sources.*"]
+rpc        = ["blood_publisher.sites.*", "blood_publisher.books.*", "blood_publisher.publish.*", "blood_publisher.links.*", "blood_publisher.brands.*", "blood_publisher.sources.*", "blood_publisher.problems.*"]
 streams    = []
 flows      = []
 store_mb   = 1

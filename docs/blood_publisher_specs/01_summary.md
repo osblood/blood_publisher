@@ -44,9 +44,10 @@ All of this works since 2 January 2027, unless a page says otherwise. The pictur
 
 | You want to know | Read |
 |---|---|
-| what you see and click | [The screens](02_screens/01_sites.md) |
+| what you see and click | [The screens](02_screens/01_overview.md) |
 | how a rebrand works | [Brands](03_brands/01_what_a_brand_is.md) |
 | what is in Foundry, and how two publishers share it | [Settings in Foundry](04_settings_in_foundry/01_what_is_where.md) |
 | where books come from, and where pages go | [Books](05_books/01_where_books_come_from.md) |
 | how it works with the finder | [Drives](06_drives/01_a_drive_for_each_site.md) |
-| what is not done | [What is open](10_what_is_open.md) |
+| what happens when something is wrong | [Problems](07_problems.md) |
+| what is not done | [What is open](11_what_is_open.md) |

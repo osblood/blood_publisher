@@ -1,0 +1,11 @@
+service ProblemsApi {
+  version:     "1.0.0"
+  description: "What went wrong: books that cannot be made, sources that do not answer, pages with a wrong link"
+
+  problem_list(filter: ProblemFilter) -> [Problem]     @readonly                        # not solved first, errors first, newest first
+  problem_get(id: str)                -> Problem error: ProblemNotFound @readonly
+  problem_counts()                    -> ProblemCounts @readonly
+  problem_retry(id: str)              -> bool error: ProblemNotFound                    # does again what failed; ASYNC→problem_get; false=nothing to do again, only looked
+  problem_look()                      -> ProblemCounts                                  # looks at every site, brand and source now; also by itself, every minute
+  problem_forget(id: str)             -> u32                                            # ""=all that are solved; comes back when it is still so
+}
