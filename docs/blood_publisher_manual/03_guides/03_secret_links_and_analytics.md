@@ -29,7 +29,7 @@ Before distributing links, click **Change** next to `Links start with …` (or c
 
 ### Creating One or Many Links
 
-Click **New link** (see Figure 3 in Getting Started) to create 1 to 200 distinct links in a single batch:
+Click **New link** to create 1 to 200 distinct links in a single batch:
 
 - **One book (`html` or `pdf`):** If the book is not yet published (or its PDF has not been built yet), Publisher automatically queues the build. Until the first build completes, visitors receive HTTP `503` asking them to retry in a minute.
 - **A whole site:** Shares every section and book of an enabled site without requiring a site login.
@@ -65,7 +65,7 @@ Click **Who read what** from the main toolbar (for global totals), from a Site e
 ### Privacy Guarantees and Retention
 
 - **Zero cookies and zero client storage:** Publisher sets no cookies and writes nothing to `localStorage` or `sessionStorage`. Each page load uses a fresh in-memory random session ID.
-- **Self-hosted only:** Analytics live exclusively in your local `$PATH_VAR/blood_publisher/blood_publisher.sqlite` database and are never sent to third parties.
+- **Self-hosted only:** Analytics live exclusively in your local `$PATH_VAR/blood_publisher/stats.sqlite` file, not in Foundry, and are never sent to third parties.
 - **13-month retention:** A background tender job runs hourly and automatically purges views older than 13 months.
 - **Transparency notice:** A named link assigned to an individual reveals when that link was read. Inform recipients when applicable privacy laws require disclosure.
 

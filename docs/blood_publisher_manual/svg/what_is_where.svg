@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>What is kept where</title>
+<rect x="0" y="0" width="1100" height="430" rx="14" fill="#f4f4f5"/>
+<rect x="24" y="24" width="340" height="330" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<g transform="translate(44 44) scale(0.9167)" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /> <path d="M3 5V19A9 3 0 0 0 21 19V5" /> <path d="M3 12A9 3 0 0 0 21 12" /></g>
+<text x="76" y="61" font-size="17" fill="#18181b" font-weight="600">In Foundry</text>
+<text x="44" y="92" font-size="12.5" fill="#71717a">Kept, with all versions.</text>
+<text x="44" y="110" font-size="12.5" fill="#71717a">Goes along to another publisher.</text>
+<line x1="44" y1="126" x2="344" y2="126" stroke="#e4e4e7" stroke-width="1"/>
+<circle cx="48" cy="151" r="2.6" fill="#7c3aed"/>
+<text x="60" y="156" font-size="13.5" fill="#18181b">Sites, and their sections</text>
+<circle cx="48" cy="181" r="2.6" fill="#7c3aed"/>
+<text x="60" y="186" font-size="13.5" fill="#18181b">Secret links</text>
+<circle cx="48" cy="211" r="2.6" fill="#7c3aed"/>
+<text x="60" y="216" font-size="13.5" fill="#18181b">Logins: only a hash of the password</text>
+<circle cx="48" cy="241" r="2.6" fill="#7c3aed"/>
+<text x="60" y="246" font-size="13.5" fill="#18181b">Sources</text>
+<circle cx="48" cy="271" r="2.6" fill="#7c3aed"/>
+<text x="60" y="276" font-size="13.5" fill="#18181b">Which books stand on the first page</text>
+<circle cx="48" cy="301" r="2.6" fill="#7c3aed"/>
+<text x="60" y="306" font-size="13.5" fill="#18181b">Brands: words, colours, pictures</text>
+<rect x="380" y="24" width="340" height="330" rx="12" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+<g transform="translate(400 44) scale(0.9167)" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /></g>
+<text x="432" y="61" font-size="17" fill="#18181b" font-weight="600">Statistics</text>
+<text x="400" y="92" font-size="12.5" fill="#71717a">A file of their own on this Hero.</text>
+<text x="400" y="110" font-size="12.5" fill="#71717a">May be lost.</text>
+<line x1="400" y1="126" x2="700" y2="126" stroke="#e4e4e7" stroke-width="1"/>
+<circle cx="404" cy="151" r="2.6" fill="#2563eb"/>
+<text x="416" y="156" font-size="13.5" fill="#18181b">Who read what, and how long</text>
+<circle cx="404" cy="181" r="2.6" fill="#2563eb"/>
+<text x="416" y="186" font-size="13.5" fill="#18181b">For 13 months at most</text>
+<text x="400" y="246" font-size="12.5" fill="#2563eb" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">stats.sqlite</text>
+<rect x="736" y="24" width="340" height="330" rx="12" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/>
+<g transform="translate(756 44) scale(0.9167)" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></g>
+<text x="788" y="61" font-size="17" fill="#18181b" font-weight="600">Temp space</text>
+<text x="756" y="92" font-size="12.5" fill="#71717a">Made again by itself.</text>
+<text x="756" y="110" font-size="12.5" fill="#71717a">Never in version control.</text>
+<line x1="756" y1="126" x2="1056" y2="126" stroke="#e4e4e7" stroke-width="1"/>
+<circle cx="760" cy="151" r="2.6" fill="#b45309"/>
+<text x="772" y="156" font-size="13.5" fill="#18181b">Pages and PDFs</text>
+<circle cx="760" cy="181" r="2.6" fill="#b45309"/>
+<text x="772" y="186" font-size="13.5" fill="#18181b">Copies of git and Foundry sources</text>
+<circle cx="760" cy="211" r="2.6" fill="#b45309"/>
+<text x="772" y="216" font-size="13.5" fill="#18181b">The brands, as they are worked with</text>
+<text x="756" y="276" font-size="12.5" fill="#b45309" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">temp/</text>
+<text x="24" y="388" font-size="13.5" fill="#18181b" font-weight="500">Only on this Hero, and not shared: its web address, and how often it looks for new versions.</text>
+<text x="24" y="409" font-size="13" fill="#71717a">They say something about the machine, not about what you publish.</text>
+</svg>

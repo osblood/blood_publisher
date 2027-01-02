@@ -7,6 +7,7 @@ service BrandsApi {
   brand_new(req: BrandNew)              -> Brand error: BrandNotFound
   brand_delete(name: str)               -> bool                       # refused while a site uses it
   brand_file_get(req: BrandFileReq)     -> obin error: BrandNotFound  @readonly
+  brand_text_get(req: BrandFileReq)     -> str error: BrandNotFound   @readonly  # of a file with text, to edit it
   brand_file_set(file: BrandFileSet)    -> Brand error: BrandNotFound
   brand_file_delete(req: BrandFileReq)  -> bool error: BrandNotFound
   brand_try(req: BrandTry)              -> str error: BrandNotFound   @readonly

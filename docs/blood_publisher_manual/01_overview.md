@@ -23,27 +23,26 @@ hpub schedule 5       # look for new versions every five minutes
 | publish a book as a web page, and as a PDF | it finds each book in your repositories by itself |
 | leave it alone | it asks the Forge for new versions, and makes a book again when its text changed |
 | make a **site**: chosen books on one page | with its own address, its own readers, and one look for all its books |
+| **rebrand** a site | other words, colours and pictures, without a change in the books |
+| take books from elsewhere | git, Foundry, or a folder |
+| keep all settings safe, and share them | they are in a repository of Foundry |
+| open a site as a **drive** | with its pages and PDFs as files |
 | send a **secret link** to one book or one site | without a login, with a last day when you want that, for up to 200 people at once |
 | see what was read | views, readers, and time for each chapter |
 
 Blood Publisher ships its native desktop interface (`services/blood_publisher/happs2/publisher`) embedded inside the `hpub` binary. Hero Navigator (`hnav`) loads the app directly from the running service, whether the publisher runs on your local machine or on a remote Hero granted access via `hero_router`.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Figure 1: The Sites tab in Publisher shows curated reader portals, book counts, access mode, active state, and the Forge auto-refresh schedule." -->
-![Publisher Sites overview](./img/02_sites_overview.png)
+![The list of sites in the app Publisher](svg/screen_sites.svg)
 
-<!-- mdbooklet:image width="100%" align="center" caption="Figure 2: The All books tab lists each book in your repositories, whether it is published, and a button to publish it." -->
-![Publisher All books catalog](./img/01_all_books.png)
-
-These are screens of the app **Publisher**. It is inside `hpub`, and opens in the Navigator, also for an `hpub` on another machine that lets you in.
+This is the app **Publisher**. It is inside `hpub`, and opens in the Navigator, also for an `hpub` on another machine that lets you in.
 
 ## How it fits together
 
-<!-- mdbooklet:image width="100%" align="center" caption="From your repository to the reader" -->
-![The Forge, your repositories, hpub, hdocs, the proxy and the readers](svg/parts.svg)
+![From the source of a book to its reader](svg/parts.svg)
 
 1. `hpub` looks through your repositories for books: folders with a `booklet.toml`. Every five minutes it asks the Forge, our server for Git, whether there is something newer.
 2. [`hdocs`](https://bloodos.twin.tf/apps/hdocs/) makes the page and the PDF. It changes nothing in your folder.
-3. `hpub` keeps the finished pages in its own folder, `~/hero/var/blood_publisher`. Sites, links and what was read are in SQLite beside them.
+3. `hpub` keeps the finished pages in a temp space, and makes them again when they are lost. Sites, links, logins and brands are in the repository `publisher` of Foundry. What was read is in a file of its own.
 4. It has no port of its own. A proxy, [`hproxy`](https://bloodos.twin.tf/apps/hproxy/) or `hero_proxy`, gives it a web address and a certificate, on the same machine or on another one.
 5. `hproc` keeps it running, and `hrouter` says who may manage it.
 
@@ -62,7 +61,7 @@ It shows books, and no more. For a shop, a blog with comments, or pages that peo
 ## How far it is
 
 - **It works, and is in use:** [our manuals](https://publisher.twin.tf/osblood/) come from it.
-- **Only our Forge:** it fetches new versions from `forge.ourworld.tf`. A book in another repository is published too, but you fetch its changes yourself.
+- **In the code folder, only our Forge:** there it fetches new versions from `forge.ourworld.tf`. Add another git repository as a source, and it is fetched too.
 - **Of a PDF it only knows that it was opened**, and not how long it was read.
 - **Not measured:** how many people can read at the same time.
 
@@ -73,6 +72,11 @@ It shows books, and no more. For a shop, a blog with comments, or pages that peo
 | publish your first book | [Getting started](02_getting_started.md) |
 | know how books are found, made and kept up to date | [Books and publishing](03_guides/01_books_and_publishing.md) |
 | make a site, and choose who may read it | [Curated sites](03_guides/02_curated_sites.md) |
+| give a site another name and look | [Brands](03_guides/04_brands.md) |
+| use books from git, Foundry or a folder | [Sources](03_guides/05_sources.md) |
+| keep the settings safe, or run two publishers | [Settings in Foundry](03_guides/06_settings_in_foundry.md) |
+| see a site as files | [Drives](03_guides/07_drives.md) |
+| know where pages are kept, and when they go | [The temp space](03_guides/08_the_temp_space.md) |
 | send a secret link, or see what was read | [Secret links and analytics](03_guides/03_secret_links_and_analytics.md) |
 | put it on a web address, or look up a command | [CLI and operations](05_cli_and_operations.md) |
 | know how it is made | [Architecture](04_architecture.md) |

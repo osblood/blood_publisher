@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>How a book gets a brand: in a copy</title>
+<rect x="0" y="0" width="1100" height="300" rx="14" fill="#f4f4f5"/>
+<rect x="18" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.4"/>
+<circle cx="42" cy="86" r="12" fill="#c81e1e"/>
+<text x="42" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+<text x="62" y="91" font-size="14.5" fill="#18181b" font-weight="600">Copy</text>
+<text x="32" y="122" font-size="12.5" fill="#71717a">The book goes to</text>
+<text x="32" y="141" font-size="12.5" fill="#71717a">the temp space.</text>
+<text x="32" y="160" font-size="12.5" fill="#71717a">Its source is only read</text>
+<polygon points="195.0,134.0 186.9,130.1 186.9,137.9" fill="#71717a"/>
+<rect x="198" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.4"/>
+<circle cx="222" cy="86" r="12" fill="#c81e1e"/>
+<text x="222" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+<text x="242" y="91" font-size="14.5" fill="#18181b" font-weight="600">Leave out</text>
+<text x="212" y="122" font-size="12.5" fill="#71717a">Whole pages, or a</text>
+<text x="212" y="141" font-size="12.5" fill="#71717a">part with its heading</text>
+<polygon points="375.0,134.0 366.9,130.1 366.9,137.9" fill="#71717a"/>
+<rect x="378" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#c81e1e" stroke-width="1.4"/>
+<circle cx="402" cy="86" r="12" fill="#c81e1e"/>
+<text x="402" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+<text x="422" y="91" font-size="14.5" fill="#18181b" font-weight="600">Other words</text>
+<text x="392" y="122" font-size="12.5" fill="#71717a">In text, drawings and</text>
+<text x="392" y="141" font-size="12.5" fill="#71717a">title. Not in a link, or</text>
+<text x="392" y="160" font-size="12.5" fill="#71717a">in the name of a file</text>
+<polygon points="555.0,134.0 546.9,130.1 546.9,137.9" fill="#71717a"/>
+<rect x="558" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.4"/>
+<circle cx="582" cy="86" r="12" fill="#c81e1e"/>
+<text x="582" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">4</text>
+<text x="602" y="91" font-size="14.5" fill="#18181b" font-weight="600">Own files</text>
+<text x="572" y="122" font-size="12.5" fill="#71717a">A page or picture of</text>
+<text x="572" y="141" font-size="12.5" fill="#71717a">the brand goes before</text>
+<text x="572" y="160" font-size="12.5" fill="#71717a">that of the book</text>
+<polygon points="735.0,134.0 726.9,130.1 726.9,137.9" fill="#71717a"/>
+<rect x="738" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.4"/>
+<circle cx="762" cy="86" r="12" fill="#c81e1e"/>
+<text x="762" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">5</text>
+<text x="782" y="91" font-size="14.5" fill="#18181b" font-weight="600">Make</text>
+<text x="752" y="122" font-size="12.5" fill="#71717a">hdocs makes page</text>
+<text x="752" y="141" font-size="12.5" fill="#71717a">and PDF, in the</text>
+<text x="752" y="160" font-size="12.5" fill="#71717a">colours of the brand</text>
+<polygon points="915.0,134.0 906.9,130.1 906.9,137.9" fill="#71717a"/>
+<rect x="918" y="60" width="164" height="148" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.4"/>
+<circle cx="942" cy="86" r="12" fill="#c81e1e"/>
+<text x="942" y="90.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">6</text>
+<text x="962" y="91" font-size="14.5" fill="#18181b" font-weight="600">Look again</text>
+<text x="932" y="122" font-size="12.5" fill="#71717a">Words that may not</text>
+<text x="932" y="141" font-size="12.5" fill="#71717a">be left are told</text>
+<text x="932" y="160" font-size="12.5" fill="#71717a">to you</text>
+<text x="18" y="36" font-size="14" fill="#18181b" font-weight="500">The source of the book never changes. So one book can be on ten sites, in ten brands.</text>
+<text x="18" y="250" font-size="13" fill="#71717a">Does the book change, or the brand? Then the copy is made again, within a few seconds for a brand and five minutes for a repository.</text>
+<text x="18" y="272" font-size="13" fill="#71717a">Does it fail? Then the last good page stays.</text>
+</svg>

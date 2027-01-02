@@ -75,6 +75,14 @@ pub layer BrandsApi.Live(p: publisher.catalog.Places): BrandsApi needs { sql.Db,
         if !all_in(p).contains(req.brand) { fail unknown(req.brand) }
         rpcbin.Bin { bytes: std.sys.Fs.read("${p.look("#${req.brand}")}/${req.path}") catch { _ => fail rpcbin.declared(0, "`${req.path}` is not in this brand", .None) } }
     }
+    fn brand_text_get(req: BrandFileReq) -> str fails { rpcbin.Fault } {
+        need_path(req.path)?
+        if !all_in(p).contains(req.brand) { fail unknown(req.brand) }
+        std.sys.Fs.read_text("${p.look("#${req.brand}")}/${req.path}") catch {
+            std.sys.IoError { .. } => fail rpcbin.declared(0, "`${req.path}` is not in this brand", .None),
+            std.Malformed => fail store.refused("path: `${req.path}` is no text"),
+        }
+    }
     fn brand_file_set(file: BrandFileSet) -> Brand fails { rpcbin.Fault } {
         need_path(file.path)?
         if !all_in(p).contains(file.brand) { fail unknown(file.brand) }

@@ -94,7 +94,6 @@ To share a single book or an entire site without creating a reader username and 
 3. Pick the target book or site, optionally add a **Name**, private **Description**, **Tags**, **How many** individual links to generate (1–200), and a **Works until** expiration date.
 4. Click **Make link** and copy the generated `https://<publisher>/v/<token>/` URL.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Figure 3: The New link modal creates single or batch secret links for a book (Web page or PDF) or an entire site, with tags and optional expiry dates." -->
-![Publisher New link modal](./img/05_new_link_modal.png)
+![Making a secret link](svg/screen_links.svg)
 
 Before copying links for external recipients, set the public domain under **Secret links → Change** (or call `links.address_set`) so every copied URL includes your public `https://` origin.

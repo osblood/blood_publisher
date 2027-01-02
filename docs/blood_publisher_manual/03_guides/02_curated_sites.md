@@ -18,8 +18,7 @@ Every enabled site exposes a clean, predictable URL tree:
 
 Click any row on the **Sites** tab (or create a site with **New site**) to open the **Site editor**.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Figure 4: The Site editor configures the site title, URL address, visibility toggles, book sections, per-book delivery format (Page and PDF, Page only, PDF only), and reader logins." -->
-![Publisher Site editor](../img/03_site_editor.png)
+![One site, with its page, its brand, its books and its readers](../svg/screen_site.svg)
 
 Inside the Site editor you can:
 
@@ -35,6 +34,10 @@ Inside the Site editor you can:
 3. **Save and build:**
    - Clicking **Save** persists the site definition (`sites.site_set`) and automatically calls `sites.site_publish`, queuing `hdocs` builds for any missing or stale HTML/PDF files.
 
+## Another Name, or Another Look
+
+For other words, colours and pictures, give the site a brand: see [Brands](04_brands.md). To only take the colours of another book, use **Look like**, as below. A site has one of the two.
+
 ## One Look for All Books of a Site
 
 A site can show all its books in the look of one other book. Set **Look like** in the site editor (`style_from` in the API) to the id of that book, such as `blood_home/docs/hero_blood_manual`.
@@ -45,7 +48,7 @@ A site can show all its books in the look of one other book. Set **Look like** i
 | Template of the PDF, colours and style sheet of the pages | the chosen book |
 | Page of the site, with its Light/Dark button | the chosen book |
 
-- The books are made a second time, in `~/hero/var/blood_publisher/styled/`. Their own pages, and other sites with the same books, stay as they are.
+- The books are made a second time, in `~/hero/var/blood_publisher/temp/styled/`. Their own pages, and other sites with the same books, stay as they are.
 - When the chosen book changes, all books of the site are made again.
 - The reader's choice of light or dark holds for the site and all its books.
 - Leave the field empty and every book has its own look again.
@@ -64,10 +67,12 @@ Possible `site_check` findings:
 
 | Finding | Cause & Fix |
 |---|---|
-| `no such book` | The book ID no longer exists in `$PATH_CODE`. Update or remove the entry in the Site editor. |
+| `no such book` | The book is no longer in the code folder, or in its source. Update or remove the entry in the Site editor. |
 | `html not made` | The book's HTML ebook has not been built yet. Save the site or run `hpub publish <book>`. |
 | `pdf not made` | The book requires a PDF (`both` or `pdf`) that is still building or failed. Check `publication_get` and re-save the site. |
 | `no such picture` | The custom `picture` filename configured on the book card does not exist in the book's folder. |
+| `no such brand` | The brand of the site is gone. Choose another one, or bring it back in Foundry. |
+| `still says <word>: <page>` | A word that the brand does not allow is still in that page. Add a rule to the brand. |
 
 ## Access Control: Sites vs. Root Index (`/`)
 
@@ -77,8 +82,8 @@ Blood Publisher separates access for curated sites from access to the full `/` c
 
 - Managed under **Readers** in the Site editor, or via `sites.site_login_set`, `sites.site_login_delete`, and `sites.site_login_list`.
 - Usernames cannot be blank or contain `:`, tabs, or newlines.
-- Passwords are stored exclusively as cryptographic hashes under `$PATH_VAR/blood_publisher/logins/<site_sid>` and can never be read back — set a new password to reset access.
-- Deleting a site automatically deletes its login file.
+- Only a hash of each password is kept, in the repository `publisher` of Foundry, and it can never be read back — set a new password to reset access.
+- Deleting a site automatically deletes its logins.
 
 ### Root Catalog (`/`) Access via `BLOOD_PUBLISHER_LOGINS`
 

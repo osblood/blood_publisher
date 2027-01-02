@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 760" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>One site: its page, its brand, its books and its readers</title>
+<rect x="0" y="0" width="1180" height="760" rx="14" fill="#e4e4e7"/>
+<rect x="10.4" y="16.8" width="1159.2" height="739.2" rx="21.6" fill="#000000" opacity="0.035"/>
+<rect x="12" y="18" width="1156" height="736" rx="20" fill="#000000" opacity="0.035"/>
+<rect x="13.6" y="19.2" width="1152.8" height="732.8" rx="18.4" fill="#000000" opacity="0.035"/>
+<rect x="15.2" y="20.4" width="1149.6" height="729.6" rx="16.8" fill="#000000" opacity="0.035"/>
+<rect x="16.8" y="21.6" width="1146.4" height="726.4" rx="15.2" fill="#000000" opacity="0.035"/>
+<rect x="18.4" y="22.8" width="1143.2" height="723.2" rx="13.6" fill="#000000" opacity="0.035"/>
+<rect x="20" y="20" width="1140" height="720" rx="12" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<rect x="21" y="21" width="1138" height="37" rx="11" fill="#ffffff"/>
+<rect x="21" y="45" width="1138" height="13" rx="0" fill="#ffffff"/>
+<line x1="21" y1="58" x2="1159" y2="58" stroke="#e4e4e7" stroke-width="1"/>
+<circle cx="40" cy="40" r="5.5" fill="#ff5f57"/>
+<circle cx="58" cy="40" r="5.5" fill="#febc2e"/>
+<circle cx="76" cy="40" r="5.5" fill="#28c840"/>
+<g transform="translate(100 32) scale(0.625)" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <line x1="6" x2="6.01" y1="6" y2="6" /> <line x1="6" x2="6.01" y1="18" y2="18" /></g>
+<text x="122" y="44.5" font-size="12.5" fill="#71717a">This Hero</text>
+<text x="46" y="96" font-size="22" fill="#18181b" font-weight="700">Partner X</text>
+<text x="46" y="117" font-size="13" fill="#71717a">/partner-x/</text>
+<rect x="1075.64" y="80" width="58.355" height="32" rx="16" fill="#c81e1e"/>
+<text x="1089.64" y="100.6" font-size="13" fill="#ffffff" font-weight="500">Save</text>
+<rect x="947.575" y="80" width="118.07" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<g transform="translate(961.575 88.5) scale(0.625)" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /></g>
+<text x="981.575" y="100.6" font-size="13" fill="#18181b" font-weight="500">Who read it</text>
+<rect x="839.72" y="80" width="97.855" height="32" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<g transform="translate(853.72 88.5) scale(0.625)" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></g>
+<text x="873.72" y="100.6" font-size="13" fill="#18181b" font-weight="500">All sites</text>
+<rect x="46" y="140" width="1088" height="312" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="66" y="170" font-size="15" fill="#18181b" font-weight="600">The page</text>
+<text x="66" y="194" font-size="12.5" fill="#71717a" font-weight="500">Title</text>
+<rect x="66" y="202" width="514" height="34" rx="8" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<text x="78" y="223.5" font-size="13" fill="#18181b">Your Own Cloud</text>
+<text x="600" y="194" font-size="12.5" fill="#71717a" font-weight="500">Address</text>
+<rect x="600" y="202" width="514" height="34" rx="8" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<text x="612" y="223.5" font-size="13" fill="#18181b" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">partner-x</text>
+<rect x="66" y="256" width="34" height="20" rx="10" fill="#c81e1e"/>
+<circle cx="90" cy="266" r="7.5" fill="#ffffff"/>
+<text x="112" y="271" font-size="13" fill="#18181b">On: readers can open it</text>
+<rect x="600" y="256" width="34" height="20" rx="10" fill="#e4e4e7"/>
+<circle cx="610.0" cy="266" r="7.5" fill="#ffffff"/>
+<text x="646" y="271" font-size="13" fill="#18181b">Everybody may read, without a login</text>
+<text x="66" y="300" font-size="12.5" fill="#71717a" font-weight="500">Brand</text>
+<rect x="66" y="308" width="1048" height="34" rx="8" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<text x="78" y="329.5" font-size="13" fill="#18181b">Partner X  (partner_x)</text>
+<g transform="translate(1088 318) scale(0.5833)" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></g>
+<text x="66" y="359" font-size="12" fill="#71717a">Other words, colours and pictures, without a change in the books. Empty: the books as they are.</text>
+<text x="66" y="384" font-size="12.5" fill="#71717a" font-weight="500">Look like</text>
+<rect x="66" y="392" width="1048" height="34" rx="8" fill="#f4f4f5" stroke="#e4e4e7" stroke-width="1"/>
+<text x="78" y="413.5" font-size="13" fill="#a1a1aa">Type a title or a repository</text>
+<g transform="translate(1088 402) scale(0.5833)" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></g>
+<rect x="46" y="466" width="1088" height="148" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="66" y="496" font-size="15" fill="#18181b" font-weight="600">What we offer</text>
+<text x="66" y="522" font-size="13.5" fill="#18181b" font-weight="500">What We Offer, and Why</text>
+<text x="66" y="539" font-size="11.5" fill="#71717a" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">sales/prod_info/what_we_offer  →  what-we-offer/</text>
+<rect x="814" y="518" width="86.71" height="20" rx="10" fill="#f4f4f5"/>
+<text x="821" y="532" font-size="11" fill="#71717a" font-weight="500">Page and PDF</text>
+<rect x="916" y="514" width="41.925" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="929" y="532.1" font-size="13" fill="#18181b" font-weight="500">Up</text>
+<rect x="963.925" y="514" width="70.785" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="976.925" y="532.1" font-size="13" fill="#18181b" font-weight="500">Change</text>
+<rect x="1040.71" y="514" width="74.75" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="1053.71" y="532.1" font-size="13" fill="#18181b" font-weight="500">Remove</text>
+<text x="66" y="566" font-size="13.5" fill="#18181b" font-weight="500">SuperStack</text>
+<text x="66" y="583" font-size="11.5" fill="#71717a" font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">sales/prod_info/superstack  →  superstack/</text>
+<rect x="814" y="562" width="86.71" height="20" rx="10" fill="#f4f4f5"/>
+<text x="821" y="576" font-size="11" fill="#71717a" font-weight="500">Page and PDF</text>
+<rect x="916" y="558" width="41.925" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="929" y="576.1" font-size="13" fill="#18181b" font-weight="500">Up</text>
+<rect x="963.925" y="558" width="70.785" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="976.925" y="576.1" font-size="13" fill="#18181b" font-weight="500">Change</text>
+<rect x="1040.71" y="558" width="74.75" height="27" rx="13.5" fill="#f4f4f5"/>
+<text x="1053.71" y="576.1" font-size="13" fill="#18181b" font-weight="500">Remove</text>
+<rect x="46" y="626" width="1088" height="84" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="66" y="654" font-size="15" fill="#18181b" font-weight="600">Readers</text>
+<text x="66" y="674" font-size="12.5" fill="#71717a">Who may read when the site is not for everybody.</text>
+<rect x="66" y="682" width="100.005" height="20" rx="10" fill="#f4f4f5"/>
+<g transform="translate(73 686.5) scale(0.4583)" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /> <circle cx="12" cy="7" r="4" /></g>
+<text x="88" y="696" font-size="11" fill="#18181b" font-weight="500">partner_team</text>
+<rect x="1004" y="653" width="79.17" height="30" rx="15" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+<text x="1017" y="672.6" font-size="13" fill="#18181b" font-weight="500">Set login</text>
+<circle cx="30" cy="306" r="12" fill="#18181b"/>
+<text x="30" y="310.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+<circle cx="30" cy="500" r="12" fill="#18181b"/>
+<text x="30" y="504.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+<circle cx="30" cy="660" r="12" fill="#18181b"/>
+<text x="30" y="664.5" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+</svg>

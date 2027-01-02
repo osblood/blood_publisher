@@ -16,6 +16,12 @@ All service commands connect to the running `blood_publisher` socket and return 
 | `hpub sites` | Prints every configured site (`/name/`, title, enabled/open/login count) followed by any `site_check` warnings for missing books, HTML, PDFs, or pictures. |
 | `hpub pull` | Queries Forgejo for pushed repositories containing published books, pulls clean checkouts, triggers `refresh`, and prints pulled repository names. |
 | `hpub schedule [MINUTES]` | Prints or sets the automatic Forge pull-and-refresh interval in minutes (`0` disables; maximum `525600`; default `5`). Persists across restarts. |
+| `hpub brands` | Lists the brands, the sites that use them, and what is wrong in them. |
+| `hpub brand-new <NAME> [FROM]` | Makes a brand, as the one that comes with the app or as a copy of another. |
+| `hpub sources` | Lists the sources, their number of books, and what is wrong. |
+| `hpub sync [NAME]` | Takes what is new of all sources, or of one. |
+| `hpub temp` | Says how big the temp space is, and how many files nobody needs. |
+| `hpub clean` | Removes those now. It also happens every hour. |
 | `hpub fetch <PATH>` | Sends a `GET` request through the `http` binary RPC domain, prints status and headers to stderr, and writes the response body to stdout. |
 
 <!-- mdbooklet:avoid-break-start -->

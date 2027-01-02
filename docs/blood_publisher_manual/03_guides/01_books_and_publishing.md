@@ -35,7 +35,7 @@ Key build guarantees:
 
 - **Source safety (`--keep-source`):** `hdocs` never rewrites filenames, links, or headings inside your repository.
 - **No recursive loop (`--no-publish`):** Prevents `hdocs` from calling back into `blood_publisher` while Publisher is already building the book.
-- **On-demand PDFs:** A PDF is built only after a site (`site_publish`) or a PDF secret link (`link_make` with `form = "pdf"`) requests it. Once marked under `pdf_wanted/<id>`, every subsequent rebuild updates both HTML and PDF until `hpub remove` clears the marker.
+- **On-demand PDFs:** A PDF is built only after a site (`site_publish`) or a PDF secret link (`link_make` with `form = "pdf"`) requests it. As long as one of them shows it, each rebuild updates it too. After that it is removed from the temp space.
 - **Single-pass gzip:** Every HTML output (both plain `/` and reader-scripted site/link copies) is compressed once with `gzip -9` into `<file>.gz`. Browsers receive the pre-compressed file directly so neither Publisher nor `hero_proxy` compresses per request.
 - **Live browser reload:** If the newly built HTML differs byte-for-byte from the previous page, Publisher atomically replaces it and emits an SSE event on `/_events` (`/<id>.html` for `/` readers, `*` for site and link readers). Open pages reload automatically at the reader's current chapter.
 - **Failure resilience:** If `hdocs` returns an error (or exceeds the 10-minute build limit), the last working page stays live. `publication_get` reports the compiler error, and automatic refreshes avoid retrying the same unchanged broken sources for one hour.

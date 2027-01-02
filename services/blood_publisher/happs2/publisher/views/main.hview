@@ -177,6 +177,8 @@ Column gap=4 padding=5
                 Text string(size(s.sections.map(x, x.books).flatten()))
             Col "Readers" by=(s.open ? "Everybody" : "With a login") filter=true
                 Text (s.open ? "Everybody" : "With a login")
+            Col "Brand" by=s.?brand.orValue("")
+                Text s.?brand.orValue("")
             Col "State" by=(s.enabled ? "On" : "Off") filter=true
                 Pill (s.enabled ? "On" : "Off") tone=(s.enabled ? "success" : "neutral")
             empty

@@ -7,7 +7,7 @@ name=blood_publisher
 bin=${PATH_BIN:-$HOME/hero/bin}/hpub
 temp=${PATH_VAR:-$HOME/hero/var}/$name/temp
 book=$PWD/docs/test_brand_book
-site= source=
+site= source= second=
 fail() { echo "WRONG: $*" >&2; exit 1; }
 call() { # call METHOD PARAMS DOMAIN [SERVICE]
     curl -s -m 20 --unix-socket "${PATH_SOCKETS:-$HOME/hero/var/sockets}/local/hero_router/rpc.sock" -H 'content-type: application/json' \
@@ -19,6 +19,8 @@ until_has() { for _ in $(seq 150); do page "$1" | grep -F -- "$2" >/dev/null && 
 clean() {
     [ -z "$site" ] || call site_delete "{\"sid\":\"$site\"}" sites >/dev/null || true
     [ -z "$source" ] || call source_delete "{\"sid\":\"$source\"}" sources >/dev/null || true
+    [ -z "$second" ] || call source_delete "{\"sid\":\"$second\"}" sources >/dev/null || true
+    call repo_delete_directory '{"req":{"repo_name":"publisher","path":"test_books","branch":""}}' repo blood_foundry >/dev/null || true
     call brand_delete '{"name":"test_brand"}' brands >/dev/null || true
     rm -rf "$book"
     "$bin" clean >/dev/null || true
@@ -49,6 +51,8 @@ rules='title = \"test_ Partner\"\nline = \"a line\"\n[[replace]]\nfind = \"Oldna
 set_file() { call brand_file_set "{\"file\":{\"brand\":\"test_brand\",\"path\":\"$1\",\"text\":\"$2\"}}" brands; }
 set_file brand.toml "$rules" | has '"faults":[]' || fail "the rules are not taken"
 set_file brand.toml '[[replace]]\nfind = \"a\"\n' | has '"error"' || fail "rules with a mistake are kept"
+call brand_text_get '{"req":{"brand":"test_brand","path":"brand.toml"}}' brands | has '[[leave_out]]' || fail "the rules cannot be read"
+call brand_text_get '{"req":{"brand":"test_brand","path":"background.jpg"}}' brands | has '"error"' || fail "a picture is given as text"
 set_file ../x.toml 'a' | has '"error"' || fail "a file outside the brand is written"
 set_file book.css ':root{--test-brand:one}' >/dev/null
 call brand_try '{"req":{"brand":"test_brand","book":"","text":"Oldname for 5 EUR"}}' brands | has 'Newname for 5 euro' || fail "the words are not changed"
@@ -91,6 +95,19 @@ tag=$(call entry_get '{"req":{"vfs":"test_brand_site","path":"site.toml"}}' vfs 
 call file_read "{\"req\":{\"vfs\":\"test_brand_site\",\"path\":\"site.toml\",\"etag\":\"$tag\",\"offset\":0,\"size\":9000}}" vfs | has '"result":[110,97,109,101,' || fail "site.toml cannot be read"
 call file_read '{"req":{"vfs":"test_brand_site","path":"site.toml","etag":"old","offset":0,"size":9}}' vfs | has '"code":-32002' || fail "another version is read"
 call dir_create '{"req":{"vfs":"test_brand_site","path":"x"}}' vfs | has '"error"' || fail "the drive can be written"
+
+# A source in Foundry: one folder of a repository, with a book in it. What changes there comes along.
+put() { call repo_write_file "{\"req\":{\"repo_name\":\"publisher\",\"path\":\"test_books/one/$1\",\"content\":\"$2\",\"branch\":\"\",\"encoding\":\"utf-8\"}}" repo blood_foundry; }
+put booklet.toml 'title = \"test_ in Foundry\"\n' | has '"result"' || fail "Foundry takes no file"
+put 01_one.md '# One\n\nfrom Foundry\n' >/dev/null
+second=$(call source_set '{"data":{"name":"test_foundry","kind":"foundry","at":"publisher","path":"test_books","enabled":true}}' sources | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')
+call source_sync '{"name":"test_foundry"}' sources | has '"books":1' || fail "a repository of Foundry has no book"
+"$bin" publish @test_foundry/one >/dev/null || fail "a book in Foundry cannot be made"
+page /@test_foundry/one.html | grep "from Foundry" >/dev/null || fail "the book of Foundry is not served"
+put 01_one.md '# One\n\nchanged there\n' >/dev/null
+call source_sync '{"name":"test_foundry"}' sources >/dev/null; "$bin" refresh >/dev/null
+until_has /@test_foundry/one.html "changed there" || fail "a change in Foundry does not reach the book"
+"$bin" remove @test_foundry/one >/dev/null
 
 # Settings are in Foundry; passwords are not for callers.
 for _ in $(seq 50); do call repo_find_files '{"req":{"repo_name":"publisher","pattern":"*","directory":""}}' repo blood_foundry | grep -qF "sites/site/$site.otoml" && break; sleep 0.1; done

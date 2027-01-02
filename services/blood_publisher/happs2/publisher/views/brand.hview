@@ -28,10 +28,10 @@ let known = books.?value.orValue([])
 fn readable(p: string) -> bool = p.endsWith(".toml") or p.endsWith(".html") or p.endsWith(".css") or p.endsWith(".md") or p.endsWith(".svg")
 fn about(p: string) -> string = p == "brand.toml" ? "Title, words, and what is left out" : (p == "site.html" ? "The page of the site" : (p == "site.css" ? "Colours and sizes of that page" : (p == "book.css" ? "Colours of every book" : (p == "template.toml" ? "Template of the books and PDFs" : (p == "background.jpg" ? "Picture behind the page" : (p.startsWith("logo.") ? "Logo above the title" : (p.startsWith("pages/") ? "In place of a file of a book" : "")))))))
 
-action open_file(path: string) = call blood_publisher.brands.brand_file_get(req={brand=name, path=path})
+action open_file(path: string) = call blood_publisher.brands.brand_text_get(req={brand=name, path=path})
     on ok
         set file = path
-        set text = base64.text(result)
+        set text = result
         set dirty = false
     on err: toast danger ("Could not read the file: " + err.message)
 

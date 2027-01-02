@@ -1,56 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 508" width="960" height="508" font-family="ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-label="hpub finds the books in your repositories, lets hdocs make them, keeps the pages, and serves them to readers through a proxy">
-<defs><marker id="r" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#ff4258"/></marker><marker id="d" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#c9c3bc"/></marker></defs>
-<rect width="960" height="508" fill="#0a0a0a"/>
-<rect x="20" y="20" width="197" height="24" fill="#ff4258"/>
-<text x="28" y="37" font-size="14" fill="#0a0a0a" font-weight="600">WHERE BOOKS COME FROM</text>
-<rect x="650" y="20" width="171" height="24" fill="#ff4258"/>
-<text x="658" y="37" font-size="14" fill="#0a0a0a" font-weight="600">WHO LOOKS AFTER IT</text>
-<rect x="20" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The Forge</text>
-<text x="32" y="102" font-size="13" fill="#c9c3bc">asked for new versions</text>
-<rect x="335" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="347" y="79" font-size="15" fill="#f4f1ee" font-weight="600">Your repositories</text>
-<text x="347" y="102" font-size="13" fill="#c9c3bc">folders with a booklet.toml</text>
-<rect x="650" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="662" y="79" font-size="15" fill="#f4f1ee" font-weight="600">You</text>
-<text x="662" y="102" font-size="13" fill="#c9c3bc">the app Publisher, or hpub</text>
-<polyline points="310,85 333,85" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="480,116 480,156" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="795,116 795,156" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<rect x="20" y="158" width="920" height="62" rx="6" fill="#161413" stroke="#ff4258" stroke-width="2"/>
-<text x="32" y="183" font-size="15" fill="#f4f1ee" font-weight="600">hpub</text>
-<text x="32" y="206" font-size="13" fill="#c9c3bc">finds the books, sees what is old, and serves the pages</text>
-<polyline points="165,220 165,264" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="480,220 480,264" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="795,220 795,264" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<rect x="20" y="266" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="32" y="291" font-size="15" fill="#f4f1ee" font-weight="600">hdocs</text>
-<text x="32" y="314" font-size="13" fill="#c9c3bc">makes the page and the PDF</text>
-<text x="32" y="334" font-size="13" fill="#c9c3bc">changes no source</text>
-<rect x="335" y="266" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="347" y="291" font-size="15" fill="#f4f1ee" font-weight="600">Its own folder</text>
-<text x="347" y="314" font-size="13" fill="#c9c3bc">finished pages and PDFs</text>
-<text x="347" y="334" font-size="13" fill="#c9c3bc">sites, links, views: SQLite</text>
-<rect x="650" y="266" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="662" y="291" font-size="15" fill="#f4f1ee" font-weight="600">hproxy</text>
-<text x="662" y="314" font-size="13" fill="#c9c3bc">the web address, and the</text>
-<text x="662" y="334" font-size="13" fill="#c9c3bc">certificate</text>
-<polyline points="310,307 333,307" fill="none" stroke="#c9c3bc" stroke-width="2" marker-end="url(#d)"/>
-<polyline points="795,348 795,404" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<rect x="20" y="372" width="93" height="24" fill="#ff4258"/>
-<text x="28" y="389" font-size="14" fill="#0a0a0a" font-weight="600">WHO READS</text>
-<rect x="20" y="406" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="32" y="431" font-size="15" fill="#f4f1ee" font-weight="600">Everybody</text>
-<text x="32" y="454" font-size="13" fill="#c9c3bc">a site that is open</text>
-<text x="32" y="474" font-size="13" fill="#c9c3bc">/my-site/</text>
-<rect x="335" y="406" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="347" y="431" font-size="15" fill="#f4f1ee" font-weight="600">People with a login</text>
-<text x="347" y="454" font-size="13" fill="#c9c3bc">a site that is closed</text>
-<text x="347" y="474" font-size="13" fill="#c9c3bc">/my-site/</text>
-<rect x="650" y="406" width="290" height="82" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="662" y="431" font-size="15" fill="#f4f1ee" font-weight="600">Who has a secret link</text>
-<text x="662" y="454" font-size="13" fill="#c9c3bc">one book or one site</text>
-<text x="662" y="474" font-size="13" fill="#c9c3bc">/v/.../</text>
-<polyline points="795,376 480,376 480,404" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="480,376 250,376 250,404" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>From the source of a book to its reader</title>
+<rect x="0" y="0" width="1100" height="430" rx="14" fill="#f4f4f5"/>
+<rect x="24" y="30" width="190" height="62" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(39 44) scale(0.75)" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6" /> <path d="m8 6-6 6 6 6" /></g>
+<text x="67" y="58" font-size="14.5" fill="#18181b" font-weight="600">Code folder</text>
+<text x="40" y="80" font-size="12.5" fill="#71717a">every repository</text>
+<polyline points="214,61 244,61 244,172 284,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="284.0,172.0 277.7,169.0 277.7,175.0" fill="#71717a"/>
+<rect x="24" y="104" width="190" height="62" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(39 118) scale(0.75)" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3" /> <circle cx="18" cy="6" r="3" /> <circle cx="6" cy="18" r="3" /></g>
+<text x="67" y="132" font-size="14.5" fill="#18181b" font-weight="600">Git</text>
+<text x="40" y="154" font-size="12.5" fill="#71717a">also of others</text>
+<polyline points="214,135 244,135 244,172 284,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="24" y="178" width="190" height="62" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(39 192) scale(0.75)" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /> <path d="M3 5V19A9 3 0 0 0 21 19V5" /> <path d="M3 12A9 3 0 0 0 21 12" /></g>
+<text x="67" y="206" font-size="14.5" fill="#18181b" font-weight="600">Foundry</text>
+<text x="40" y="228" font-size="12.5" fill="#71717a">a repository</text>
+<polyline points="214,209 244,209 244,172 284,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="24" y="252" width="190" height="62" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(39 266) scale(0.75)" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></g>
+<text x="67" y="280" font-size="14.5" fill="#18181b" font-weight="600">A folder</text>
+<text x="40" y="302" font-size="12.5" fill="#71717a">on this Hero</text>
+<polyline points="214,283 244,283 244,172 284,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="290" y="112" width="220" height="122" rx="10" fill="#ffffff" stroke="#c81e1e" stroke-width="1.3"/>
+<g transform="translate(305 126) scale(0.75)" fill="none" stroke="#c81e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" /></g>
+<text x="333" y="140" font-size="14.5" fill="#18181b" font-weight="600">hpub</text>
+<text x="306" y="162" font-size="12.5" fill="#71717a">finds the books, puts on</text>
+<text x="306" y="180" font-size="12.5" fill="#71717a">the brand, asks hdocs</text>
+<text x="306" y="198" font-size="12.5" fill="#71717a">for page and PDF</text>
+<polyline points="512,172 572,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="572.0,172.0 565.7,169.0 565.7,175.0" fill="#71717a"/>
+<rect x="576" y="112" width="230" height="122" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(591 126) scale(0.75)" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></g>
+<text x="619" y="140" font-size="14.5" fill="#18181b" font-weight="600">Temp space</text>
+<text x="592" y="162" font-size="12.5" fill="#71717a">pages, PDFs, copies.</text>
+<text x="592" y="180" font-size="12.5" fill="#71717a">Made again when lost,</text>
+<text x="592" y="198" font-size="12.5" fill="#71717a">removed when not used</text>
+<polyline points="808,172 846,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="876" y="50" width="200" height="72" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(891 64) scale(0.75)" fill="none" stroke="#c81e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1" /> <rect width="7" height="5" x="14" y="3" rx="1" /> <rect width="7" height="9" x="14" y="12" rx="1" /> <rect width="7" height="5" x="3" y="16" rx="1" /></g>
+<text x="919" y="78" font-size="14.5" fill="#18181b" font-weight="600">A site</text>
+<text x="892" y="100" font-size="12.5" fill="#71717a">open, or with a login</text>
+<polyline points="846,172 846,86 874,86" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="874.0,86.0 867.7,83.0 867.7,89.0" fill="#71717a"/>
+<rect x="876" y="136" width="200" height="72" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(891 150) scale(0.75)" fill="none" stroke="#c81e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></g>
+<text x="919" y="164" font-size="14.5" fill="#18181b" font-weight="600">A secret link</text>
+<text x="892" y="186" font-size="12.5" fill="#71717a">for one person</text>
+<polyline points="846,172 846,172 874,172" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="874.0,172.0 867.7,169.0 867.7,175.0" fill="#71717a"/>
+<rect x="876" y="222" width="200" height="72" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1.3"/>
+<g transform="translate(891 236) scale(0.75)" fill="none" stroke="#c81e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16h.01" /> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <path d="M21.946 12.013H2.054" /> <path d="M6 16h.01" /></g>
+<text x="919" y="250" font-size="14.5" fill="#18181b" font-weight="600">A drive</text>
+<text x="892" y="272" font-size="12.5" fill="#71717a">for you, in the finder</text>
+<polyline points="846,172 846,258 874,258" fill="none" stroke="#71717a" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="874.0,258.0 867.7,255.0 867.7,261.0" fill="#71717a"/>
+<rect x="290" y="306" width="516" height="100" rx="12" fill="#f1ebfe" stroke="#7c3aed" stroke-width="1.4"/>
+<g transform="translate(310 324) scale(0.8333)" fill="none" stroke="#7c3aed" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /> <path d="M3 5V19A9 3 0 0 0 21 19V5" /> <path d="M3 12A9 3 0 0 0 21 12" /></g>
+<text x="340" y="340" font-size="15" fill="#18181b" font-weight="600">Foundry repository  publisher</text>
+<text x="310" y="366" font-size="12.5" fill="#71717a">Sites, links, logins, sources and brands: all that you choose</text>
+<text x="310" y="386" font-size="12.5" fill="#71717a">Nothing that is made is in it. Two publishers can share it</text>
+<polyline points="400,306 400,238" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="400.0,238.0 397.0,244.3 403.0,244.3" fill="#7c3aed"/>
+<text x="414" y="276" font-size="12.5" fill="#71717a">what to make, and how it looks</text>
 </svg>

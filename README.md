@@ -14,6 +14,9 @@ hpub refresh                    # make those books again whose sources are newer
 hpub pull                       # newer versions from the Forge, and refresh
 hpub schedule 5                 # do that by itself every 5 minutes (so it starts); 0 is never
 hpub sites                      # the pages with chosen books, and what is missing on them
+hpub brands                     # other names and looks for a site; brand-new NAME makes one
+hpub sources                    # books from git, Foundry or a folder; sync takes what is new
+hpub temp                       # how big the temp space is; clean removes what nobody needs
 ```
 
 `hpub --help` has all commands. The program is `hpub`, also in hero_proc; the service, its socket and its
@@ -30,7 +33,7 @@ most three folders deep in a Git repository. A repository is a folder in the cod
 start with `.` or `_` are skipped, and so are `target`, `node_modules` and `vendor`.
 
 The one-file HTML ebook is made. A PDF is first made when a site that shows one is published (`site_publish`).
-After that it is made each time the book is made, also when no site shows it any more; `hpub remove` ends that.
+After that it is made each time the book is made, as long as a site or a link shows it.
 
 A book that `hdocs` refuses keeps its last page, and `publication_get` says what is wrong with it, until the
 service restarts. It is tried again when its sources change, and else once an hour.
@@ -63,7 +66,7 @@ the template of that book, its colours for light and dark, and its fonts. The bo
 their folders changes.
 
 - The look is the template of that book, also one in its `templates/`, and the `<style>` in its `title/`.
-- Those pages are made apart, in `~/hero/var/blood_publisher/styled`. The same book keeps its own look on `/` and on other sites.
+- Those pages are made apart, in `~/hero/var/blood_publisher/temp/styled`. The same book keeps its own look on `/` and on other sites.
 - They are made again when the book changes, and when the book with the look changes.
 - A choice for light or dark counts for the page of the site and for every book on it.
 
@@ -77,6 +80,25 @@ program (`services/blood_publisher/happs2/publisher`; `hpub --meta` shows it), a
 2. On your machine: open Publisher in the Navigator and choose that Hero.
 
 A router with that access may do everything here: give it only to who manages the sites.
+
+## Brands: the same books with another name
+
+A brand is a folder `brands/<name>/` in the Foundry repository `publisher`: `brand.toml` with words to replace and parts to
+leave out, `site.html`, `site.css`, `book.css`, a background, a logo, and pages of its own. A site has at most one.
+The books are changed in a copy; their sources never. `hpub sites` says where a word is still left that may not be.
+
+## Where everything is
+
+| What | Where |
+|---|---|
+| Sites, links, logins (hashes), sources, brands | Foundry, the repository `publisher`. It can be synced to another publisher. Keep it closed |
+| Who read what | `~/hero/var/blood_publisher/stats.sqlite`. May be lost |
+| Pages, PDFs, copies of sources | `~/hero/var/blood_publisher/temp`. Made again when lost, removed when nobody needs it |
+
+Each site is also a drive, only to read (domain `vfs`).
+
+The books: `docs/blood_publisher_manual` for who uses it, `docs/blood_publisher_specs` for how it is meant. Their drawings are
+made by `python3 docs/_draw/publisher.py`.
 
 ## Secret links
 
@@ -148,9 +170,13 @@ curl -s --unix-socket ~/hero/var/sockets/local/hero_proxy/rpc.sock http://x/api/
 | `publish` | make, take away and refresh pages; pull the repositories; the schedule |
 | `sites` | the pages with chosen books, and who may read them |
 | `links` | secret links to a book or a site, and who read what |
+| `brands` | brands and their files |
+| `sources` | where books come from |
+| `readers` | the rows of logins; only the service itself |
+| `vfs` | each site as a drive |
 | `http` | the web site itself, as a web server over binary RPC |
 
-They are in `services/blood_publisher/oschemas`. Pages are in `~/hero/var/blood_publisher/books`.
+They are in `services/blood_publisher/oschemas`. Pages are in `~/hero/var/blood_publisher/temp/books`.
 
 The web server over binary RPC is the library `webrpc` of `blood_lib`.
 

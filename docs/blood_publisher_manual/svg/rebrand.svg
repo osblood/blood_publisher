@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 470" font-family="Inter, -apple-system, 'Segoe UI', 'DejaVu Sans', Helvetica, Arial, sans-serif" role="img"><title>The same books, without a brand and in one</title>
+<rect x="0" y="0" width="1180" height="470" rx="14" fill="#f4f4f5"/>
+<rect x="17.6" y="49.2" width="566.8" height="408.8" rx="16.4" fill="#000000" opacity="0.035"/>
+<rect x="19.2" y="50.4" width="563.6" height="405.6" rx="14.8" fill="#000000" opacity="0.035"/>
+<rect x="20.8" y="51.6" width="560.4" height="402.4" rx="13.2" fill="#000000" opacity="0.035"/>
+<rect x="22.4" y="52.8" width="557.2" height="399.2" rx="11.6" fill="#000000" opacity="0.035"/>
+<rect x="24" y="50" width="554" height="396" rx="10" fill="#071226" stroke="#e4e4e7" stroke-width="1"/>
+<rect x="24" y="50" width="554" height="30" rx="10" fill="#ffffff"/>
+<rect x="24" y="68" width="554" height="12" rx="0" fill="#ffffff"/>
+<rect x="114" y="56" width="374" height="18" rx="9" fill="#f4f4f5"/>
+<text x="301" y="69" font-size="11" fill="#71717a" text-anchor="middle">publisher.example.com/cloud/</text>
+<text x="24" y="34" font-size="14" fill="#18181b" font-weight="600">Without a brand</text>
+<text x="54" y="124" font-size="25" fill="#ffffff" font-weight="700">Your Own Cloud</text>
+<rect x="54" y="148" width="240" height="92" rx="8" fill="#0d1f3c" stroke="#1b3352" stroke-width="1"/>
+<text x="68" y="174" font-size="14" fill="#ffffff" font-weight="600">What We Offer</text>
+<text x="68" y="193" font-size="11.5" fill="#d3e0ef">By OurWorld Venture</text>
+<text x="68" y="223" font-size="12.5" fill="#8fc1f2" font-weight="600">Read</text>
+<text x="114" y="223" font-size="12.5" fill="#8fc1f2" font-weight="600">PDF</text>
+<rect x="306" y="148" width="240" height="92" rx="8" fill="#0d1f3c" stroke="#1b3352" stroke-width="1"/>
+<text x="320" y="174" font-size="14" fill="#ffffff" font-weight="600">SuperStack</text>
+<text x="320" y="193" font-size="11.5" fill="#d3e0ef">One machine for all your apps</text>
+<text x="320" y="223" font-size="12.5" fill="#8fc1f2" font-weight="600">Read</text>
+<text x="366" y="223" font-size="12.5" fill="#8fc1f2" font-weight="600">PDF</text>
+<text x="54" y="266" font-size="11.5" fill="#8fc1f2" font-weight="600">In the book</text>
+<text x="54" y="287" font-size="13.5" fill="#ffffff">OurWorld Venture delivers and installs.</text>
+<text x="54" y="310" font-size="13.5" fill="#ffffff" font-weight="600">Sold through the local channel</text>
+<text x="54" y="330" font-size="13" fill="#d3e0ef">A local company sells it, and …</text>
+<rect x="595.6" y="49.2" width="566.8" height="408.8" rx="16.4" fill="#000000" opacity="0.035"/>
+<rect x="597.2" y="50.4" width="563.6" height="405.6" rx="14.8" fill="#000000" opacity="0.035"/>
+<rect x="598.8" y="51.6" width="560.4" height="402.4" rx="13.2" fill="#000000" opacity="0.035"/>
+<rect x="600.4" y="52.8" width="557.2" height="399.2" rx="11.6" fill="#000000" opacity="0.035"/>
+<rect x="602" y="50" width="554" height="396" rx="10" fill="#fbf7f0" stroke="#e4e4e7" stroke-width="1"/>
+<rect x="602" y="50" width="554" height="30" rx="10" fill="#ffffff"/>
+<rect x="602" y="68" width="554" height="12" rx="0" fill="#ffffff"/>
+<rect x="692" y="56" width="374" height="18" rx="9" fill="#f4f4f5"/>
+<text x="879" y="69" font-size="11" fill="#71717a" text-anchor="middle">publisher.example.com/partner-x/</text>
+<text x="602" y="34" font-size="14" fill="#18181b" font-weight="600">With the brand partner_x</text>
+<rect x="632" y="98" width="24" height="24" rx="6" fill="#0f766e"/>
+<text x="664" y="115" font-size="12" fill="#0f766e" font-weight="700">PARTNER X</text>
+<text x="632" y="152" font-size="25" fill="#1c1917" font-weight="700">Partner X</text>
+<text x="632" y="175" font-size="13" fill="#57534e">Your own cloud, in your own building</text>
+<rect x="632" y="198" width="240" height="92" rx="8" fill="#ffffff" stroke="#e3dccf" stroke-width="1"/>
+<text x="646" y="224" font-size="14" fill="#1c1917" font-weight="600">What We Offer</text>
+<text x="646" y="243" font-size="11.5" fill="#57534e">By Partner X</text>
+<text x="646" y="273" font-size="12.5" fill="#0f766e" font-weight="600">Read</text>
+<text x="692" y="273" font-size="12.5" fill="#0f766e" font-weight="600">PDF</text>
+<rect x="884" y="198" width="240" height="92" rx="8" fill="#ffffff" stroke="#e3dccf" stroke-width="1"/>
+<text x="898" y="224" font-size="14" fill="#1c1917" font-weight="600">SuperStack</text>
+<text x="898" y="243" font-size="11.5" fill="#57534e">One machine for all your apps</text>
+<text x="898" y="273" font-size="12.5" fill="#0f766e" font-weight="600">Read</text>
+<text x="944" y="273" font-size="12.5" fill="#0f766e" font-weight="600">PDF</text>
+<text x="632" y="316" font-size="11.5" fill="#0f766e" font-weight="600">In the book</text>
+<text x="632" y="337" font-size="13.5" fill="#1c1917">Partner X delivers and installs.</text>
+<text x="632" y="360" font-size="13.5" fill="#1c1917">The next part follows at once.</text>
+</svg>

@@ -1,1 +1,1 @@
-!!oschemas path:../../services/blood_publisher/oschemas order:books,publish,sites,links,http name:'Service Schemas'
+!!oschemas path:../../services/blood_publisher/oschemas order:sites,brands,sources,publish,books,links,readers,vfs,http name:'Service Schemas'
